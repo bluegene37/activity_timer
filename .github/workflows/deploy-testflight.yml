@@ -24,7 +24,9 @@ concurrency:
 jobs:
   deploy-testflight:
     name: Build & Deploy to TestFlight
-    runs-on: macos-latest
+    # Gene - Dec, 2, 2026: Switched from macos-latest (macOS 26 / iOS 26.5 SDK) to xcode-27 (iOS 27 SDK) to resolve App Store Connect ITMS-90725 warning.
+    # runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
