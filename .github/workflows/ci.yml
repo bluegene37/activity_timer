@@ -78,7 +78,9 @@ jobs:
   build-ios:
     name: iOS Build Verification
     needs: [verify]
-    runs-on: macos-latest
+    # Gene - Dec, 2, 2026: Switched from macos-latest (macOS 26 / iOS 26.5 SDK) to xcode-27 (iOS 27 SDK) to align CI verification with App Store Connect SDK requirements.
+    # runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
