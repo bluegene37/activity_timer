@@ -201,10 +201,7 @@ void main() {
 
       // 1. Existing run is active and floating pill is showing Step 1.
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
-      expect(
-        find.text('Morning Mobility · Plank Hold'),
-        findsOneWidget,
-      );
+      expect(find.text('Morning Mobility · Plank Hold'), findsOneWidget);
       expect(find.text('0:30'), findsOneWidget);
       expect(controller.isRunning.value, isTrue);
 
@@ -225,10 +222,7 @@ void main() {
 
       // 5. App opens with the running floating pill visible and caught up to Step 2.
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
-      expect(
-        find.text('Morning Mobility · Cobra Stretch'),
-        findsOneWidget,
-      );
+      expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:15'), findsOneWidget);
       expect(session.hasSessionInProgress, isTrue);
 
@@ -272,10 +266,7 @@ void main() {
 
       // Verify MainNavigation is surfaced and the running floating pill is visible.
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
-      expect(
-        find.text('Morning Mobility · Cobra Stretch'),
-        findsOneWidget,
-      );
+      expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:15'), findsOneWidget);
       expect(session.hasSessionInProgress, isTrue);
 
@@ -324,10 +315,7 @@ void main() {
       expect(session.active.value, isNotNull);
       expect(session.hasSessionInProgress, isTrue);
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
-      expect(
-        find.text('Morning Mobility · Cobra Stretch'),
-        findsOneWidget,
-      );
+      expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:15'), findsOneWidget);
 
       session.clear();
@@ -361,10 +349,7 @@ void main() {
 
       // 1. Interval alert floater is visible on alarm 2 of 5 (at startTime + 15m = currentTime + 14m).
       expect(find.byKey(const Key('interval-floater')), findsOneWidget);
-      expect(
-        find.text('Hydration Alert · alarm 2 of 5'),
-        findsOneWidget,
-      );
+      expect(find.text('Hydration Alert · alarm 2 of 5'), findsOneWidget);
 
       // 2. Hide app in background and simulate OS memory eviction.
       await hideAppInBackground(tester);
@@ -384,10 +369,7 @@ void main() {
       // 5. App opens with the running interval-floater visible and advanced to alarm 3 of 5!
       expect(session.hasSessionInProgress, isTrue);
       expect(find.byKey(const Key('interval-floater')), findsOneWidget);
-      expect(
-        find.text('Hydration Alert · alarm 3 of 5'),
-        findsOneWidget,
-      );
+      expect(find.text('Hydration Alert · alarm 3 of 5'), findsOneWidget);
 
       session.clear();
       await settle(tester);
@@ -613,7 +595,10 @@ void main() {
       // Because the periodic ticker was suspended on entering background,
       // the controller must NOT have called schedule() or cancelAll() while
       // the OS notification toast is firing its sound!
-      expect(scheduler.scheduledBatches.length, equals(batchesBeforeBackground));
+      expect(
+        scheduler.scheduledBatches.length,
+        equals(batchesBeforeBackground),
+      );
       expect(scheduler.cancelCount, equals(cancelsBeforeBackground));
 
       final appeared = scheduler.appearedNotificationsAt(currentTime);

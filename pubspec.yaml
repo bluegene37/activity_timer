@@ -15,7 +15,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # version: 1.0.4+3
 # Gene - Nov, 23, 2026: Incremented build number only to 1.0.4+5 for Apple TestFlight and Google Play Closed Testing release
 # version: 1.0.4+4
-version: 1.0.4+5
+# Gene - Dec, 2, 2026: Incremented build number to 1.0.4+6 for iOS App Store / TestFlight deployment with bundled notification sounds and zero-secrets signing
+# version: 1.0.4+5
+version: 1.0.4+6
 
 environment:
   sdk: ^3.7.0

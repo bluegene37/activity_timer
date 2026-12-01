@@ -88,9 +88,7 @@ void main() {
         intervalValue: 15,
         intervalType: IntervalType.minute,
       );
-      await tester.runAsync(
-        () => DatabaseService().createIntervalTimer(timer),
-      );
+      await tester.runAsync(() => DatabaseService().createIntervalTimer(timer));
       addTearDown(
         () => tester.runAsync(
           () => DatabaseService().deleteIntervalTimer(timer.id),
@@ -102,8 +100,6 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-
-
 
       // Verify the section header displays full title and quick presets button without ellipsis
       expect(find.text('Your Interval Timers'), findsOneWidget);

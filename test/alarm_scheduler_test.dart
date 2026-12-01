@@ -309,10 +309,7 @@ void main() {
             details.android!.channelAction,
             AndroidNotificationChannelAction.createIfNotExists,
           );
-          expect(
-            details.android!.visibility,
-            NotificationVisibility.public,
-          );
+          expect(details.android!.visibility, NotificationVisibility.public);
           final snoozeAction = details.android!.actions!.firstWhere(
             (a) => a.id == LocalNotificationAlarmScheduler.snooze5mActionId,
           );
@@ -340,10 +337,7 @@ void main() {
           ),
         );
         expect(completionDetails.android!.playSound, isTrue);
-        expect(
-          completionDetails.iOS!.sound,
-          AudioCuePlayer.completionSound,
-        );
+        expect(completionDetails.iOS!.sound, AudioCuePlayer.completionSound);
       },
     );
 
@@ -423,10 +417,7 @@ void main() {
       () {
         final manifest =
             File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
-        expect(
-          manifest,
-          contains('android.permission.USE_FULL_SCREEN_INTENT'),
-        );
+        expect(manifest, contains('android.permission.USE_FULL_SCREEN_INTENT'));
         expect(
           manifest,
           contains(
@@ -452,7 +443,9 @@ void main() {
             File('ios/Runner/AppDelegate.swift').readAsStringSync();
         expect(
           appDelegate,
-          contains('FlutterLocalNotificationsPlugin.setPluginRegistrantCallback'),
+          contains(
+            'FlutterLocalNotificationsPlugin.setPluginRegistrantCallback',
+          ),
         );
       },
     );
@@ -614,7 +607,13 @@ void main() {
           hasLength(LocalNotificationAlarmScheduler.maxPendingPerSession),
         );
         for (final alarm in marathonAlarms) {
-          expect(alarm.id, inInclusiveRange(0, LocalNotificationAlarmScheduler.idSpaceSize - 1));
+          expect(
+            alarm.id,
+            inInclusiveRange(
+              0,
+              LocalNotificationAlarmScheduler.idSpaceSize - 1,
+            ),
+          );
         }
 
         marathonController.onClose();
@@ -683,7 +682,9 @@ void main() {
 
         // 1. Device explicitly reports exact alarms not permitted.
         final deniedPlugin = _MockSchedulingNotificationsPlugin(
-          androidPlugin: _MockAndroidNotificationsPlugin(canScheduleExact: false),
+          androidPlugin: _MockAndroidNotificationsPlugin(
+            canScheduleExact: false,
+          ),
         );
         final deniedScheduler = LocalNotificationAlarmScheduler(
           plugin: deniedPlugin,
@@ -706,7 +707,9 @@ void main() {
 
         // 2. Device throws PlatformException on exactAllowWhileIdle and retries inexact.
         final throwingPlugin = _MockSchedulingNotificationsPlugin(
-          androidPlugin: _MockAndroidNotificationsPlugin(canScheduleExact: true),
+          androidPlugin: _MockAndroidNotificationsPlugin(
+            canScheduleExact: true,
+          ),
           throwExactAlarmExceptionOnce: true,
         );
         final throwingScheduler = LocalNotificationAlarmScheduler(
@@ -732,7 +735,9 @@ void main() {
         expect(throwingPlugin.scheduleCalls, hasLength(2));
         expect(
           throwingPlugin.scheduleCalls.every(
-            (r) => r.androidScheduleMode == AndroidScheduleMode.inexactAllowWhileIdle,
+            (r) =>
+                r.androidScheduleMode ==
+                AndroidScheduleMode.inexactAllowWhileIdle,
           ),
           isTrue,
         );
@@ -754,7 +759,15 @@ void main() {
         await scheduler.schedule([
           ScheduledAlarm(
             id: 1,
-            at: DateTime(2026, 1, 1, 8, 0, 0, 700), // +500ms within current second
+            at: DateTime(
+              2026,
+              1,
+              1,
+              8,
+              0,
+              0,
+              700,
+            ), // +500ms within current second
             title: 'Routine',
             body: 'Near step',
           ),
@@ -837,7 +850,10 @@ void main() {
         for (final alarm in alarms) {
           expect(
             alarm.id,
-            inInclusiveRange(1, LocalNotificationAlarmScheduler.idSpaceSize - 1),
+            inInclusiveRange(
+              1,
+              LocalNotificationAlarmScheduler.idSpaceSize - 1,
+            ),
           );
         }
 
@@ -910,7 +926,7 @@ class _MockSchedulingNotificationsPlugin extends Fake
     required InitializationSettings settings,
     DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
     DidReceiveBackgroundNotificationResponseCallback?
-        onDidReceiveBackgroundNotificationResponse,
+    onDidReceiveBackgroundNotificationResponse,
   }) async => true;
 
   @override

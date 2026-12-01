@@ -126,199 +126,196 @@ class BrewListScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: palette.paper,
-        body: SafeArea(
-          bottom: false,
-          child: SignalBuilder(
-            builder:
-                (_) => ListView(
-                  // Gene - Nov, 14, 2026: Increase bottom padding to clear stacked active timer floaters.
-                  // padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
-                  children: [
-                    // Top Header
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                colorScheme.primary,
-                                colorScheme.primary.withValues(alpha: 0.8),
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: colorScheme.primary.withValues(
-                                  alpha: 0.3,
-                                ),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
-                              ),
+      body: SafeArea(
+        bottom: false,
+        child: SignalBuilder(
+          builder:
+              (_) => ListView(
+                // Gene - Nov, 14, 2026: Increase bottom padding to clear stacked active timer floaters.
+                // padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
+                children: [
+                  // Top Header
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              colorScheme.primary,
+                              colorScheme.primary.withValues(alpha: 0.8),
                             ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                          // Gene - Nov, 14, 2026: Use luminance-aware foreground color on primary fill for WCAG contrast.
-                          // child: const Icon(
-                          //   Icons.coffee,
-                          //   color: Colors.white,
-                          //   size: 26,
-                          // ),
-                          child: Icon(
-                            Icons.coffee,
-                            color: AppTheme.onColor(colorScheme.primary),
-                            size: 26,
-                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [
+                            BoxShadow(
+                              color: colorScheme.primary.withValues(alpha: 0.3),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
+                        // Gene - Nov, 14, 2026: Use luminance-aware foreground color on primary fill for WCAG contrast.
+                        // child: const Icon(
+                        //   Icons.coffee,
+                        //   color: Colors.white,
+                        //   size: 26,
+                        // ),
+                        child: Icon(
+                          Icons.coffee,
+                          color: AppTheme.onColor(colorScheme.primary),
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Brew',
+                              style: textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.8,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              'Pour-Over & Specialty Coffee',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: () => _openLibrary(context, controller, palette),
+                    icon: const Icon(CupertinoIcons.book, size: 16),
+                    label: const Text('Brew Library'),
+                  ),
+                  const SizedBox(height: 20),
+                  for (final recipe in controller.recipes)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      child: InkWell(
+                        onTap:
+                            () => unawaited(
+                              AppPages.push<dynamic>(
+                                Routes.brew,
+                                extra: recipe,
+                              ),
+                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                'Brew',
-                                style: textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.8,
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      recipe.name,
+                                      style: TextStyle(
+                                        fontSize: 19,
+                                        color: palette.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  // Gene - Nov, 14, 2026: Add semantic tooltips and explicit 44x44 minimum tap targets on brew action buttons.
+                                  // IconButton(
+                                  //   icon: const Icon(
+                                  //     CupertinoIcons.pencil,
+                                  //     size: 18,
+                                  //   ),
+                                  //   color: palette.inkSoft,
+                                  //   onPressed:
+                                  //       () => unawaited(
+                                  //         controller.editBrew(recipe),
+                                  //       ),
+                                  // ),
+                                  // IconButton(
+                                  //   icon: const Icon(
+                                  //     CupertinoIcons.trash,
+                                  //     size: 18,
+                                  //   ),
+                                  //   color: palette.inkSoft,
+                                  //   onPressed:
+                                  //       () => unawaited(
+                                  //         _confirmDelete(controller, recipe),
+                                  //       ),
+                                  // ),
+                                  IconButton(
+                                    tooltip: 'Edit ${recipe.name}',
+                                    icon: const Icon(
+                                      CupertinoIcons.pencil,
+                                      size: 18,
+                                    ),
+                                    color: palette.inkSoft,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    onPressed:
+                                        () => unawaited(
+                                          controller.editBrew(recipe),
+                                        ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete ${recipe.name}',
+                                    icon: const Icon(
+                                      CupertinoIcons.trash,
+                                      size: 18,
+                                    ),
+                                    color: palette.inkSoft,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    onPressed:
+                                        () => unawaited(
+                                          _confirmDelete(controller, recipe),
+                                        ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 1),
+                              const SizedBox(height: 6),
                               Text(
-                                'Pour-Over & Specialty Coffee',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w500,
+                                '${recipe.method.displayName} · '
+                                '${recipe.doseGrams.toStringAsFixed(0)}g · '
+                                '1:${_ratio(recipe.ratio)} · '
+                                '${recipe.totalWaterGrams}g · '
+                                '${_duration(recipe.totalSeconds)}',
+                                style: TextStyle(color: palette.inkSoft),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${recipe.pourCount} pours · '
+                                'bloom ${recipe.targetGramsAt(0) ?? 0}g '
+                                '→ ${recipe.totalWaterGrams}g',
+                                style: TextStyle(
+                                  color: palette.inkSoft,
+                                  fontSize: 13,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed:
-                          () => _openLibrary(context, controller, palette),
-                      icon: const Icon(CupertinoIcons.book, size: 16),
-                      label: const Text('Brew Library'),
-                    ),
-                    const SizedBox(height: 20),
-                    for (final recipe in controller.recipes)
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 14),
-                        child: InkWell(
-                          onTap:
-                              () => unawaited(
-                                AppPages.push<dynamic>(
-                                  Routes.brew,
-                                  extra: recipe,
-                                ),
-                              ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        recipe.name,
-                                        style: TextStyle(
-                                          fontSize: 19,
-                                          color: palette.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    // Gene - Nov, 14, 2026: Add semantic tooltips and explicit 44x44 minimum tap targets on brew action buttons.
-                                    // IconButton(
-                                    //   icon: const Icon(
-                                    //     CupertinoIcons.pencil,
-                                    //     size: 18,
-                                    //   ),
-                                    //   color: palette.inkSoft,
-                                    //   onPressed:
-                                    //       () => unawaited(
-                                    //         controller.editBrew(recipe),
-                                    //       ),
-                                    // ),
-                                    // IconButton(
-                                    //   icon: const Icon(
-                                    //     CupertinoIcons.trash,
-                                    //     size: 18,
-                                    //   ),
-                                    //   color: palette.inkSoft,
-                                    //   onPressed:
-                                    //       () => unawaited(
-                                    //         _confirmDelete(controller, recipe),
-                                    //       ),
-                                    // ),
-                                    IconButton(
-                                      tooltip: 'Edit ${recipe.name}',
-                                      icon: const Icon(
-                                        CupertinoIcons.pencil,
-                                        size: 18,
-                                      ),
-                                      color: palette.inkSoft,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 44,
-                                        minHeight: 44,
-                                      ),
-                                      onPressed:
-                                          () => unawaited(
-                                            controller.editBrew(recipe),
-                                          ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Delete ${recipe.name}',
-                                      icon: const Icon(
-                                        CupertinoIcons.trash,
-                                        size: 18,
-                                      ),
-                                      color: palette.inkSoft,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 44,
-                                        minHeight: 44,
-                                      ),
-                                      onPressed:
-                                          () => unawaited(
-                                            _confirmDelete(controller, recipe),
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '${recipe.method.displayName} · '
-                                  '${recipe.doseGrams.toStringAsFixed(0)}g · '
-                                  '1:${_ratio(recipe.ratio)} · '
-                                  '${recipe.totalWaterGrams}g · '
-                                  '${_duration(recipe.totalSeconds)}',
-                                  style: TextStyle(color: palette.inkSoft),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${recipe.pourCount} pours · '
-                                  'bloom ${recipe.targetGramsAt(0) ?? 0}g '
-                                  '→ ${recipe.totalWaterGrams}g',
-                                  style: TextStyle(
-                                    color: palette.inkSoft,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
                       ),
-                  ],
-                ),
-          ),
+                    ),
+                ],
+              ),
         ),
-      );
+      ),
+    );
   }
 }

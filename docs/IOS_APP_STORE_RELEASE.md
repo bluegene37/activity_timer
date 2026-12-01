@@ -1,6 +1,7 @@
+<!-- Gene - Dec, 2, 2026: Updated iOS App Store Production Release Guide from 1.0.3 to 1.0.4+6, scrubbed hardcoded Apple Team ID, corrected Export Compliance guidance, and added iOS notification sound bundling & Time-Sensitive entitlement verification -->
 # Activity Timer — iOS App Store Production Release Guide
 
-This document provides complete, step-by-step instructions for launching **Activity Timer** in production on the Apple App Store.
+This document provides complete, step-by-step instructions for launching **Activity Timer** (`1.0.4`, build `1.0.4+6`) in production on the Apple App Store.
 
 ---
 
@@ -11,45 +12,82 @@ This document provides complete, step-by-step instructions for launching **Activ
 | **App Name** | `Activity Timer` (14 / 30 chars) |
 | **Subtitle** | `Interval, routine & brew timer` (30 / 30 chars) |
 | **Bundle ID** | `dev.genexis.activitytimer` |
-| **Release Version** | `1.0.3` |
-| **Git Tag** | `v1.0.3` |
-| **Apple Developer Team** | `T7LB768N2Z` |
+| **Release Version** | `1.0.4` (`pubspec.yaml`: `1.0.4+6`) |
+| **Git Tag** | `v1.0.4+6` (or `v1.0.4` for clean semver tag) |
+| **Apple Developer Team** | `<YOUR_APPLE_TEAM_ID>` *(configured locally in gitignored `ios/Flutter/LocalSigning.xcconfig` and extracted automatically in CI from `BUILD_PROVISION_PROFILE_BASE64`)* |
 | **Device Family** | Universal (`iPhone` & `iPad`) |
 | **Minimum OS** | iOS 15.0 |
 | **Primary Category** | Health & Fitness |
 | **Secondary Category** | Productivity |
 | **Age Rating** | 4+ |
-| **Privacy Policy URL** | `https://genexis.dev/privacy` |
-| **Support URL** | `https://genexis.dev` (Email: `support@genexis.dev`) |
+| **Privacy Policy URL** | `https://genexis.dev/privacy` *(verified HTTP 200)* |
+| **Support URL** | `https://genexis.dev` *(verified HTTP 200; Email: `support@genexis.dev`)* |
 | **Marketing URL** | `https://genexis.dev` |
+
+---
+
+## ✅ Technical Readiness Verification (iOS)
+
+- **App Icons & Launch Screen:** All required iPhone, iPad, and `1024×1024` App Store marketing icon PNGs present with zero alpha channel; dark/light `LaunchScreen.storyboard` configured.
+- **UIScene Lifecycle:** `UIApplicationSceneManifest` + `FlutterImplicitEngineDelegate` configured in `Info.plist` and `AppDelegate.swift` (iOS 26 / Xcode 27 compliant).
+- **Custom Background Notification Sounds:** Xcode `Copy iOS Notification Sounds` build phase bundles all 9 uncompressed 16-bit Linear PCM `.wav` cues (< 30s) directly into `Runner.app/` root so `UNNotificationSound(named:)` plays each custom alarm sound reliably.
+- **Privacy Manifests:** `ios/Runner/PrivacyInfo.xcprivacy` (`NSPrivacyTracking = false`, zero collected data) plus SPM plugin manifests (`flutter_local_notifications`, `wakelock_plus`, `package_info_plus`) bundled into `Runner.app`.
+- **Export Compliance:** `ITSAppUsesNonExemptEncryption = false` pre-declared in `ios/Runner/Info.plist`.
+- **Swift Package Manager:** iOS plugins (`audioplayers_darwin`, `flutter_local_notifications`, `package_info_plus`, `wakelock_plus`) resolved via Flutter 3.50.0 SPM (`FlutterGeneratedPluginSwiftPackage`).
+
+> [!NOTE]
+> **Optional Capability — Time Sensitive Notifications:** `AlarmScheduler` schedules alerts with `InterruptionLevel.timeSensitive`. Without the `com.apple.developer.usernotifications.time-sensitive` entitlement, iOS delivers notifications normally as `.active` (no crash or App Review issue). If you want alarms to break through iOS Focus modes / Scheduled Summary, enable **Time Sensitive Notifications** on the `dev.genexis.activitytimer` App ID in Apple Developer Portal, regenerate your App Store Distribution provisioning profile, update the `BUILD_PROVISION_PROFILE_BASE64` GitHub Secret, and add `Runner.entitlements` with `com.apple.developer.usernotifications.time-sensitive = true`.
 
 ---
 
 ## 🎨 Production Screenshots Prepared
 
-Ready-to-upload screenshot packages formatted strictly to Apple App Store Connect specifications:
+Ready-to-upload screenshot packages verified to Apple App Store Connect specifications:
 
-- **iPhone 6.7" / 6.9" Super Retina (1290 × 2796 px, 24-bit RGB PNG, Zero Alpha):**  
+- **iPhone 6.7" / 6.9" Super Retina (`1290 × 2796` px, 24-bit RGB PNG, Zero Alpha):**  
   `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone/` (Files `1.png` to `10.png`)
-- **iPad Pro 13" Display (2064 × 2752 px, 24-bit RGB PNG, Zero Alpha):**  
+- **iPad Pro 13" Display (`2064 × 2752` px, 24-bit RGB PNG, Zero Alpha):**  
   `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad/` (Files `1.png` to `10.png`)
+
+*(Optional: Refresh screenshots on a 6.9" iPhone / 13" iPad simulator if you want to showcase the new 1.0.4 Quick Countdown Timer and Alert-by-Time UI.)*
+
+---
+
+## 🔐 Required Secrets & Local Config
+
+### Local Machine (optional — only needed for local signed Xcode/device builds)
+```bash
+cp ios/Flutter/LocalSigning.xcconfig.example ios/Flutter/LocalSigning.xcconfig
+# Set DEVELOPMENT_TEAM = <YOUR_APPLE_TEAM_ID> inside ios/Flutter/LocalSigning.xcconfig
+```
+
+### GitHub Repository Secrets (already configured; verify before release)
+- `BUILD_CERTIFICATE_BASE64` — Base64-encoded Apple Distribution `.p12` certificate
+- `P12_PASSWORD` — Password for the `.p12` certificate
+- `BUILD_PROVISION_PROFILE_BASE64` — Base64-encoded App Store Distribution `.mobileprovision` for `dev.genexis.activitytimer` *(Team ID is extracted automatically)*
+- `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY` — App Store Connect API credentials
 
 ---
 
 ## 🚀 Execution Steps
 
 ### Step 1: Pre-Release Quality Check
-Verify code formatting, static analysis, and unit/widget test suite:
 ```bash
+# Verify formatting (0 changes)
+dart format --output=none --set-exit-if-changed lib test
+
 # Verify static analysis (0 errors, 0 warnings, 0 infos)
 flutter analyze --fatal-infos
 
-# Run full test suite (203 passing tests)
+# Run full test suite (270 passing tests)
 flutter test
+
+# Optional local unsigned archive sanity check
+flutter build ipa --release --no-codesign --obfuscate --split-debug-info=build/symbols/ios
 ```
 
 ### Step 2: Trigger Automated CI Release Pipeline
-Dispatch the GitHub Actions production release workflow from terminal:
+Dispatch the GitHub Actions production release workflow from terminal (or push tag `v1.0.4+6`):
 ```bash
 # Build, sign with Apple Distribution Profile, and upload directly to App Store Connect / TestFlight:
 gh workflow run release.yml -f platform=ios
@@ -60,7 +98,7 @@ To monitor the workflow in real time:
 gh run watch
 ```
 
-*(Note: The CI automatically signs the archive, extracts debug symbols for crash reporting, and uploads the `.ipa` to App Store Connect).*
+*(Note: CI builds with `BUILD_NUMBER = 50 + github.run_number` so every upload has a strictly increasing `CFBundleVersion` above previous builds, bundles debug symbols in `ios-release` artifacts, and uploads the signed `.ipa` directly to App Store Connect.)*
 
 ---
 
@@ -74,30 +112,31 @@ Once the GitHub Actions build finishes and Apple finishes processing the build (
 2. **Select Activity Timer:**  
    Click on **Activity Timer** (`dev.genexis.activitytimer`).
 
-3. **Create or Open Version 1.0.3:**  
-   - Under iOS App on the left sidebar, verify **1.0.3 Prepare for Submission** is selected.
+3. **Create or Open Version `1.0.4`:**  
+   - Under iOS App on the left sidebar, open **1.0.4 Prepare for Submission** (or click **+** to create version `1.0.4`).
 
 4. **Upload Screenshots:**  
    - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone/` (`1.png` through `10.png`) into the **6.7" / 6.9" Display** slot.  
    - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad/` (`1.png` through `10.png`) into the **13" iPad Display** slot.
 
-5. **Enter Metadata:**  
-   - **Promotional Text / Subtitle:** `Interval, routine & brew timer`  
-   - **Keywords:** `timer,interval timer,workout timer,hiit,tabata,routine,coffee timer,pour over,study,fitness timer`  
-   - **Support URL:** `https://genexis.dev`  
-   - **Marketing URL:** `https://genexis.dev`  
-   - **Description:** Copy from `store/store_listing.md`.
+5. **Enter Metadata & What's New:**  
+   - **Subtitle:** `Interval, routine & brew timer`
+   - **Keywords:** `timer,interval timer,workout timer,hiit,tabata,routine,coffee timer,pour over,study,fitness timer`
+   - **Support URL:** `https://genexis.dev`
+   - **Marketing URL:** `https://genexis.dev`
+   - **Privacy Policy URL:** `https://genexis.dev/privacy`
+   - **Description & What's New in 1.0.4:** Copy from `store/store_listing.md`.
 
 6. **Select the Uploaded Build:**  
    - Scroll down to the **Build** section.  
-   - Click **+ Select Build**, choose version `1.0.3` (with the auto-incremented build number from CI), and click **Done**.  
-   - When asked about **Export Compliance**, select **Yes** (uses encryption) and then **Yes** (exempt encryption), or confirm standard exemption.
+   - Click **+ Select Build**, choose version `1.0.4` (build `60+` from CI), and click **Done**.  
+   - **Export Compliance:** `ITSAppUsesNonExemptEncryption` is set to `false` in `Info.plist`, so App Store Connect clears compliance automatically. If ever prompted manually, select **None of the algorithms mentioned above / No** (the app is 100% offline with zero custom encryption).
 
 7. **App Review Information:**  
    - **Sign-In Required:** Leave **Unchecked** (App is 100% offline, zero accounts).  
    - **Contact Information:** Enter your Name, Phone Number, and `support@genexis.dev`.  
    - **Notes:**  
-     > "Activity Timer is an offline utility timer. All routines, intervals, and pour-over timers operate completely offline without user accounts or external network connectivity. Sound cues and timer transitions trigger both in-foreground and via local notifications when backgrounded."
+     > "Activity Timer is a 100% offline utility timer for routines, interval workouts, scheduled reminders, and pour-over coffee brewing. No user accounts or network access are required. Audio cues play in the foreground, and custom local notification sounds with Snooze/Dismiss actions fire when backgrounded."
 
 8. **Submit for Review:**  
    - Click **Save** in the top right.  

@@ -123,5 +123,76 @@ void main() {
         expect(isWav(head(androidRaw, 12)), isTrue);
       }
     });
+
+    // Gene - Dec, 2, 2026: Verify every .wav cue meets Apple UNNotificationSound requirements (Linear PCM, < 30s) and is copied into iOS Runner.app by Xcode build phase.
+    test(
+      'every alarm cue is iOS UNNotificationSound-ready (< 30s PCM) and bundled into Runner.app',
+      () {
+        for (final fileName in allCueFiles()) {
+          final bytes = File('assets/sounds/$fileName').readAsBytesSync();
+          final data = ByteData.sublistView(bytes);
+          expect(bytes.length, greaterThanOrEqualTo(44));
+
+          // Walk RIFF chunks to locate fmt and data subchunks accurately.
+          int offset = 12;
+          int? audioFormat;
+          int? byteRate;
+          int? dataSize;
+          while (offset + 8 <= bytes.length) {
+            final chunkId = String.fromCharCodes(
+              bytes.sublist(offset, offset + 4),
+            );
+            final chunkSize = data.getUint32(offset + 4, Endian.little);
+            final payloadStart = offset + 8;
+            if (chunkId == 'fmt ' && payloadStart + 16 <= bytes.length) {
+              audioFormat = data.getUint16(payloadStart, Endian.little);
+              byteRate = data.getUint32(payloadStart + 8, Endian.little);
+            } else if (chunkId == 'data') {
+              dataSize = chunkSize;
+            }
+            offset = payloadStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+          }
+
+          expect(
+            audioFormat,
+            1,
+            reason:
+                '$fileName must be uncompressed Linear PCM (format 1) for iOS UNNotificationSound',
+          );
+          expect(byteRate, isNotNull);
+          expect(byteRate!, greaterThan(0));
+          expect(dataSize, isNotNull);
+
+          final durationSec = dataSize! / byteRate;
+          expect(
+            durationSec,
+            lessThan(30.0),
+            reason:
+                '$fileName is ${durationSec.toStringAsFixed(2)}s; iOS rejects notification sounds >= 30s',
+          );
+        }
+
+        final pbxproj =
+            File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+        expect(
+          pbxproj,
+          contains('Copy iOS Notification Sounds'),
+          reason:
+              'Runner target must copy assets/sounds/*.wav into Runner.app for UNNotificationSound',
+        );
+        expect(
+          pbxproj,
+          contains('assets/sounds'),
+          reason:
+              'iOS notification sound build phase must reference assets/sounds',
+        );
+        expect(
+          pbxproj,
+          contains('UNLOCALIZED_RESOURCES_FOLDER_PATH'),
+          reason:
+              'iOS notification sounds must be copied to the Runner.app main bundle root',
+        );
+      },
+    );
   });
 }

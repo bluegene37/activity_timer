@@ -217,7 +217,9 @@ class IntervalSessionService {
     );
     controller.onInit();
     setAfterBuild(active, controller);
-    unawaited(DatabaseService().saveActiveIntervalSession(controller.toSnapshot()));
+    unawaited(
+      DatabaseService().saveActiveIntervalSession(controller.toSnapshot()),
+    );
     return controller;
   }
 

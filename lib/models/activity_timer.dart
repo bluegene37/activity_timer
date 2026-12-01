@@ -134,7 +134,8 @@ class TimerSequence extends HiveObject {
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     timers: [
       for (final timer in json['timers'] as List<dynamic>? ?? const [])
-        if (timer is Map) ActivityTimer.fromJson(Map<String, dynamic>.from(timer)),
+        if (timer is Map)
+          ActivityTimer.fromJson(Map<String, dynamic>.from(timer)),
     ],
   );
 

@@ -162,13 +162,21 @@ When prompted on the App Content → Exact Alarms page in Play Console:
 
 ### 🛡️ App Review Information
 - **Sign-In Required:** **No** (Unchecked).
-- **Contact Information:** Gene Ray Medel (`support@genexis.dev`).
+- **Contact Information:** `<Your Name>` (`support@genexis.dev`).
 - **Notes for Reviewer:**  
   > "Activity Timer is an offline utility timer application designed for workouts, habits, and specialty coffee brewing. All routines, intervals, and pour-over timers operate completely offline without user accounts or external network connectivity. Sound cues and timer transitions trigger both in-foreground and via local notifications when backgrounded."
 
+<!-- Gene - Dec, 2, 2026: Added App Store What's New in 1.0.4 copy and corrected Export Compliance guidance for ITSAppUsesNonExemptEncryption = false -->
+### ✨ What's New in 1.0.4 (App Store Connect Release Notes)
+> - **Quick Countdown Timer:** Launch 1-tap countdowns (`1m`, `3m`, `5m`, `10m`, `15m`, `30m`) or pick a custom `H:M:S` duration straight from the Routines tab.
+> - **Alert at Time & Weekday Recurrence:** Schedule single-clock reminders alongside interval windows with Every Day, Weekdays, Weekends, One-time, or custom day-of-week toggles.
+> - **Snooze & Extend Controls:** Add `+1m` or `+5m` during an active timer, or trigger `Snooze 5m` and `Dismiss` directly from iOS notifications.
+> - **3-2-1 Countdown & Halfway Cues:** Optional final 3-second countdown beeps and 50% halfway warning audio cues in Settings.
+> - **iOS Alarm Sound & Session Reliability:** Custom `.wav` alarm sounds now play natively in iOS background notifications, with reliable multi-timer floating restoration across app launches and a 60s pace ring on 1h+ timers.
+
 ### ⚖️ Export Compliance & Rights
-- **Does your app use encryption?** Select **Yes**, then select **Yes** for exempt encryption.
-  *(Pre-declared in `ios/Runner/Info.plist` with `ITSAppUsesNonExemptEncryption = false`, eliminating compliance prompts).*
+<!-- - **Does your app use encryption?** Select **Yes**, then select **Yes** for exempt encryption. -->
+- **Does your app use encryption?** Handled automatically by `ITSAppUsesNonExemptEncryption = false` in `ios/Runner/Info.plist`. If ever prompted manually in App Store Connect, select **No** (100% offline utility, zero custom encryption or networking).
 - **Age Rating:** **4+** (No unrestricted web access, no user content, no gambling, no violence).
 
 ### 📱 iOS Production Screenshots Ready for Upload

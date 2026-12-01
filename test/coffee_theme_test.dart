@@ -62,7 +62,11 @@ void main() {
   test('themeMode persists and defaults to light', () async {
     final settings = AppSettings();
     await settings.loadSettings();
-    expect(settings.themeMode, ThemeMode.light, reason: 'default theme mode must be light');
+    expect(
+      settings.themeMode,
+      ThemeMode.light,
+      reason: 'default theme mode must be light',
+    );
 
     await settings.setThemeMode(ThemeMode.dark);
     expect(settings.themeMode, ThemeMode.dark);

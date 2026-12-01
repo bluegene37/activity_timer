@@ -174,8 +174,7 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
       return;
     }
 
-    final defaultName =
-        _isPointInTime ? 'Time Alert' : 'New Interval Timer';
+    final defaultName = _isPointInTime ? 'Time Alert' : 'New Interval Timer';
     final finalName =
         _nameController.text.trim().isEmpty
             ? defaultName
@@ -508,23 +507,26 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                             children: [
                               _buildQuickTimeChip(
                                 label: '+15m',
-                                onTap: () => _setStartTimeOffset(
-                                  const Duration(minutes: 15),
-                                ),
+                                onTap:
+                                    () => _setStartTimeOffset(
+                                      const Duration(minutes: 15),
+                                    ),
                                 colorScheme: colorScheme,
                               ),
                               _buildQuickTimeChip(
                                 label: '+30m',
-                                onTap: () => _setStartTimeOffset(
-                                  const Duration(minutes: 30),
-                                ),
+                                onTap:
+                                    () => _setStartTimeOffset(
+                                      const Duration(minutes: 30),
+                                    ),
                                 colorScheme: colorScheme,
                               ),
                               _buildQuickTimeChip(
                                 label: '+1h',
-                                onTap: () => _setStartTimeOffset(
-                                  const Duration(hours: 1),
-                                ),
+                                onTap:
+                                    () => _setStartTimeOffset(
+                                      const Duration(hours: 1),
+                                    ),
                                 colorScheme: colorScheme,
                               ),
                               _buildQuickTimeChip(

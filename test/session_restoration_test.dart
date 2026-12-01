@@ -145,46 +145,49 @@ void main() {
     restored.onClose();
   });
 
-  test('advances to next step with overshoot when boundary passed in background', () async {
-    final sequence = createTestSequence();
-    await db.createActivitySequence(sequence);
+  test(
+    'advances to next step with overshoot when boundary passed in background',
+    () async {
+      final sequence = createTestSequence();
+      await db.createActivitySequence(sequence);
 
-    final startTime = DateTime(2026, 11, 6, 12, 0, 0);
-    final deadline = startTime.add(const Duration(seconds: 30));
+      final startTime = DateTime(2026, 11, 6, 12, 0, 0);
+      final deadline = startTime.add(const Duration(seconds: 30));
 
-    // Saved at Step 0 (30s)
-    await db.saveActiveActivitySession({
-      'sequenceId': sequence.id,
-      'currentIndex': 0,
-      'isPreparing': false,
-      'deadlineMs': deadline.millisecondsSinceEpoch,
-      'remainingMs': 30000,
-      'isRunning': true,
-      'loopEnabled': false,
-      'loopCount': 0,
-      'lastUpdatedMs': startTime.millisecondsSinceEpoch,
-    });
+      // Saved at Step 0 (30s)
+      await db.saveActiveActivitySession({
+        'sequenceId': sequence.id,
+        'currentIndex': 0,
+        'isPreparing': false,
+        'deadlineMs': deadline.millisecondsSinceEpoch,
+        'remainingMs': 30000,
+        'isRunning': true,
+        'loopEnabled': false,
+        'loopCount': 0,
+        'lastUpdatedMs': startTime.millisecondsSinceEpoch,
+      });
 
-    // Reopen 5 seconds into Step 1 (Rest: 15s) -> 35s since start
-    final checkTime = DateTime(2026, 11, 6, 12, 0, 35);
-    final scheduler = _RecordingAlarmScheduler();
+      // Reopen 5 seconds into Step 1 (Rest: 15s) -> 35s since start
+      final checkTime = DateTime(2026, 11, 6, 12, 0, 35);
+      final scheduler = _RecordingAlarmScheduler();
 
-    final restored = await ActivitySessionService().restoreSessionIfActive(
-      databaseService: db,
-      cuePlayer: _FakeCuePlayer(),
-      scheduler: scheduler,
-      clock: () => checkTime,
-    );
+      final restored = await ActivitySessionService().restoreSessionIfActive(
+        databaseService: db,
+        cuePlayer: _FakeCuePlayer(),
+        scheduler: scheduler,
+        clock: () => checkTime,
+      );
 
-    expect(restored, isNotNull);
-    expect(restored!.currentIndex.value, 1); // Rest Step
-    expect(restored.isPreparing.value, isFalse);
-    expect(restored.isRunning.value, isTrue);
-    expect(restored.remainingMs.value, 10000); // 15s - 5s = 10s left
-    expect(ActivitySessionService().hasSessionInProgress, isTrue);
+      expect(restored, isNotNull);
+      expect(restored!.currentIndex.value, 1); // Rest Step
+      expect(restored.isPreparing.value, isFalse);
+      expect(restored.isRunning.value, isTrue);
+      expect(restored.remainingMs.value, 10000); // 15s - 5s = 10s left
+      expect(ActivitySessionService().hasSessionInProgress, isTrue);
 
-    restored.onClose();
-  });
+      restored.onClose();
+    },
+  );
 
   test('clears session if total duration passed and non-looping', () async {
     final sequence = createTestSequence();
@@ -305,7 +308,13 @@ void main() {
 
   // Gene - Nov, 06, 2026: Verifies handlePayload handles null and unknown payloads safely without crashing.
   test('handlePayload handles null and unknown payloads safely', () {
-    expect(() => LocalNotificationAlarmScheduler.handlePayload(null), returnsNormally);
-    expect(() => LocalNotificationAlarmScheduler.handlePayload('unknown_payload'), returnsNormally);
+    expect(
+      () => LocalNotificationAlarmScheduler.handlePayload(null),
+      returnsNormally,
+    );
+    expect(
+      () => LocalNotificationAlarmScheduler.handlePayload('unknown_payload'),
+      returnsNormally,
+    );
   });
 }

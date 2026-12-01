@@ -451,8 +451,7 @@ class IntervalTimerListScreen extends StatelessWidget {
                                                   colorScheme.primary,
                                               onChanged: (val) {
                                                 unawaited(
-                                                  HapticFeedback
-                                                      .selectionClick(),
+                                                  HapticFeedback.selectionClick(),
                                                 );
                                                 unawaited(
                                                   controller.toggleTimerActive(
@@ -1183,7 +1182,12 @@ class IntervalTimerListScreen extends StatelessWidget {
                   controller: scrollController,
                   slivers: [
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 12.0),
+                      padding: const EdgeInsets.fromLTRB(
+                        20.0,
+                        12.0,
+                        20.0,
+                        12.0,
+                      ),
                       sliver: SliverToBoxAdapter(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

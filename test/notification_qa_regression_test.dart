@@ -121,7 +121,10 @@ class _SpyNotificationsPlugin extends Fake
 
   InitializationSettings? lastInitSettings;
   final List<int> cancelledIds = [];
-  final Map<int, ({String? title, tz.TZDateTime date, NotificationDetails details})>
+  final Map<
+    int,
+    ({String? title, tz.TZDateTime date, NotificationDetails details})
+  >
   activePending = {};
   int zonedScheduleCalls = 0;
 
@@ -130,15 +133,15 @@ class _SpyNotificationsPlugin extends Fake
     required InitializationSettings settings,
     DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
     DidReceiveBackgroundNotificationResponseCallback?
-        onDidReceiveBackgroundNotificationResponse,
+    onDidReceiveBackgroundNotificationResponse,
   }) async {
     lastInitSettings = settings;
     return true;
   }
 
   @override
-  Future<NotificationAppLaunchDetails?> getNotificationAppLaunchDetails() async =>
-      launchDetails;
+  Future<NotificationAppLaunchDetails?>
+  getNotificationAppLaunchDetails() async => launchDetails;
 
   @override
   T? resolvePlatformSpecificImplementation<
@@ -170,7 +173,8 @@ class _SpyNotificationsPlugin extends Fake
   }
 
   @override
-  Future<List<PendingNotificationRequest>> pendingNotificationRequests() async =>
+  Future<List<PendingNotificationRequest>>
+  pendingNotificationRequests() async =>
       activePending.entries
           .map(
             (e) => PendingNotificationRequest(e.key, e.value.title, null, null),
@@ -382,10 +386,9 @@ void main() {
         // Switching to background flushes the cached alarms immediately.
         await LocalNotificationAlarmScheduler.onAppBackgrounded(plugin: plugin);
         expect(plugin.zonedScheduleCalls, 1);
-        expect(
-          plugin.activePending.keys,
-          [LocalNotificationAlarmScheduler.activityIdBase + 1],
-        );
+        expect(plugin.activePending.keys, [
+          LocalNotificationAlarmScheduler.activityIdBase + 1,
+        ]);
 
         // Returning to foreground withdraws unfired OS alarms.
         await LocalNotificationAlarmScheduler.onAppForegrounded(plugin: plugin);
@@ -471,10 +474,7 @@ void main() {
         expect(handled, isTrue);
         expect(spyPlugin.cancelledIds, contains(9001));
         expect(ActivitySessionService().active.value, isNotNull);
-        expect(
-          ActivitySessionService().active.value!.isRunning.value,
-          isTrue,
-        );
+        expect(ActivitySessionService().active.value!.isRunning.value, isTrue);
         expect(
           ActivitySessionService().active.value!.remainingMs.value,
           closeTo(const Duration(minutes: 5).inMilliseconds, 2000),
@@ -527,10 +527,7 @@ void main() {
           notificationId: 9001,
         );
         expect(ActivitySessionService().active.value, isNotNull);
-        expect(
-          ActivitySessionService().active.value!.isRunning.value,
-          isTrue,
-        );
+        expect(ActivitySessionService().active.value!.isRunning.value, isTrue);
       },
     );
 
@@ -626,10 +623,7 @@ void main() {
             );
         expect(restoredSnoozed, isNotNull);
         expect(restoredSnoozed!.isRunning.value, isTrue);
-        expect(
-          restoredSnoozed.untilNextAlarm,
-          const Duration(minutes: 3),
-        );
+        expect(restoredSnoozed.untilNextAlarm, const Duration(minutes: 3));
 
         // 3. Advance past the entire saved window while evicted -> must complete, NOT shift to tomorrow!
         now = DateTime(2026, 11, 22, 10, 0, 0);
@@ -1076,7 +1070,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         expect(
-          find.text('End time must be after start time. Adjusted automatically.'),
+          find.text(
+            'End time must be after start time. Adjusted automatically.',
+          ),
           findsNothing,
         );
         expect(find.text('11:00 PM'), findsWidgets);

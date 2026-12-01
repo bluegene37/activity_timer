@@ -117,7 +117,8 @@ class ScheduledAlarm {
       other.payload == payload;
 
   @override
-  int get hashCode => Object.hash(id, at, title, body, sound, isCompletion, payload);
+  int get hashCode =>
+      Object.hash(id, at, title, body, sound, isCompletion, payload);
 
   @override
   String toString() => 'ScheduledAlarm($id, $at, $title, payload: $payload)';
@@ -1069,7 +1070,9 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       }
       for (final prefix in const <String>[channelId, channelIdV2]) {
         await android.deleteNotificationChannel(channelId: prefix);
-        await android.deleteNotificationChannel(channelId: '${prefix}_complete');
+        await android.deleteNotificationChannel(
+          channelId: '${prefix}_complete',
+        );
         for (final sound in AlarmSound.values) {
           await android.deleteNotificationChannel(
             channelId: '${prefix}_${sound.name}',
@@ -1431,9 +1434,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     final now = _clock();
     final eligible = <ScheduledAlarm>[
       for (final alarm in alarms)
-        if (alarm.at.isAfter(now) &&
-            alarm.id >= 0 &&
-            alarm.id < idSpaceSize)
+        if (alarm.at.isAfter(now) && alarm.id >= 0 && alarm.id < idSpaceSize)
           alarm,
     ];
     eligible.sort((a, b) => a.at.compareTo(b.at));
@@ -1810,9 +1811,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //   }
   //   _pending.clear();
   // }
-  Future<void> _cancelUnfiredPending({
-    Set<int> keepIds = const <int>{},
-  }) async {
+  Future<void> _cancelUnfiredPending({Set<int> keepIds = const <int>{}}) async {
     final now = _clock();
     // Notifications outlive the process, so a session killed mid-run
     // leaves alarms this in-memory map knows nothing about. Sweep all
@@ -1823,8 +1822,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     // cuts off their sound mid-playback.
     final ids = <int>{
       for (final entry in _pending.entries)
-        if (entry.value.isAfter(now) && !keepIds.contains(entry.key))
-          entry.key,
+        if (entry.value.isAfter(now) && !keepIds.contains(entry.key)) entry.key,
     };
     for (final request in await _plugin.pendingNotificationRequests()) {
       if (request.id >= idBase &&

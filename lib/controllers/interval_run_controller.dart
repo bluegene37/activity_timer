@@ -109,7 +109,9 @@ class IntervalRunController {
     if (rawAlarms is List && rawAlarms.isNotEmpty) {
       allAlarmTimes =
           rawAlarms
-              .map((e) => DateTime.fromMillisecondsSinceEpoch((e as num).toInt()))
+              .map(
+                (e) => DateTime.fromMillisecondsSinceEpoch((e as num).toInt()),
+              )
               .toList();
       final now = _now();
       currentTime.value = now;

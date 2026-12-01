@@ -166,160 +166,158 @@ class _BrewEditScreenState extends State<BrewEditScreen> {
     final palette = BrewTheme.of(context);
 
     return Scaffold(
+      backgroundColor: palette.paper,
+      appBar: AppBar(
         backgroundColor: palette.paper,
-        appBar: AppBar(
-          backgroundColor: palette.paper,
-          foregroundColor: palette.ink,
-          elevation: 0,
-          title: Text(widget.isNew ? 'New Brew' : 'Edit Brew'),
-          actions: [TextButton(onPressed: _save, child: const Text('Save'))],
-        ),
-        // SingleChildScrollView + Column, not a lazy ListView: this is a
-        // single form whose trailing validation errors are part of the same
-        // page as the fields above, and a recipe only ever has a handful of
-        // steps, so building all of it eagerly costs nothing measurable.
-        // Do not "optimize" this back to a lazy list -- a lazy list only
-        // materializes children near the viewport, so it would silently stop
-        // rendering the trailing error text (and step rows below the fold)
-        // without a scroll.
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
-              bottom: 40,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  key: const Key('brew-name-field'),
-                  controller: _nameField,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                ),
-                const SizedBox(height: 16),
-                // Gene - Nov, 14, 2026: Enable isExpanded and ellipsis overflow on BrewMethod dropdown so wide method labels never overflow on compact 320px viewports at accessibility text scales.
-                // DropdownButtonFormField<BrewMethod>(
-                //   key: const Key('brew-method-field'),
-                //   initialValue: _draft.method,
-                //   decoration: const InputDecoration(labelText: 'Method'),
-                //   items: [
-                //     for (final method in BrewMethod.values)
-                //       DropdownMenuItem(
-                //         value: method,
-                //         child: Text(method.displayName),
-                //       ),
-                //   ],
-                //   onChanged: (method) {
-                //     if (method != null) {
-                //       setState(() => _draft.method = method);
-                //     }
-                //   },
-                // ),
-                DropdownButtonFormField<BrewMethod>(
-                  key: const Key('brew-method-field'),
-                  initialValue: _draft.method,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Method'),
-                  items: [
-                    for (final method in BrewMethod.values)
-                      DropdownMenuItem(
-                        value: method,
-                        child: Text(
-                          method.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+        foregroundColor: palette.ink,
+        elevation: 0,
+        title: Text(widget.isNew ? 'New Brew' : 'Edit Brew'),
+        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
+      ),
+      // SingleChildScrollView + Column, not a lazy ListView: this is a
+      // single form whose trailing validation errors are part of the same
+      // page as the fields above, and a recipe only ever has a handful of
+      // steps, so building all of it eagerly costs nothing measurable.
+      // Do not "optimize" this back to a lazy list -- a lazy list only
+      // materializes children near the viewport, so it would silently stop
+      // rendering the trailing error text (and step rows below the fold)
+      // without a scroll.
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: 40,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('brew-name-field'),
+                controller: _nameField,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              const SizedBox(height: 16),
+              // Gene - Nov, 14, 2026: Enable isExpanded and ellipsis overflow on BrewMethod dropdown so wide method labels never overflow on compact 320px viewports at accessibility text scales.
+              // DropdownButtonFormField<BrewMethod>(
+              //   key: const Key('brew-method-field'),
+              //   initialValue: _draft.method,
+              //   decoration: const InputDecoration(labelText: 'Method'),
+              //   items: [
+              //     for (final method in BrewMethod.values)
+              //       DropdownMenuItem(
+              //         value: method,
+              //         child: Text(method.displayName),
+              //       ),
+              //   ],
+              //   onChanged: (method) {
+              //     if (method != null) {
+              //       setState(() => _draft.method = method);
+              //     }
+              //   },
+              // ),
+              DropdownButtonFormField<BrewMethod>(
+                key: const Key('brew-method-field'),
+                initialValue: _draft.method,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Method'),
+                items: [
+                  for (final method in BrewMethod.values)
+                    DropdownMenuItem(
+                      value: method,
+                      child: Text(
+                        method.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                  ],
-                  onChanged: (method) {
-                    if (method != null) {
-                      setState(() => _draft.method = method);
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('brew-dose-field'),
-                        controller: _doseField,
-                        keyboardType: TextInputType.number,
-                        onChanged: _onDoseChanged,
-                        decoration: const InputDecoration(
-                          labelText: 'Dose (g)',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        key: const Key('brew-ratio-field'),
-                        controller: _ratioField,
-                        keyboardType: TextInputType.number,
-                        onChanged: _onRatioChanged,
-                        decoration: const InputDecoration(
-                          labelText: 'Ratio (1:x)',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Total water ${_totalWater.round()}g',
-                  style: TextStyle(color: palette.inkSoft),
-                ),
-                const SizedBox(height: 20),
-                for (var i = 0; i < _draft.steps.length; i++)
-                  _StepRow(
-                    // Keyed by step identity, not position: BrewStep has no ==
-                    // override, so this is reference identity. Reorder and
-                    // delete shift which index a step sits at; keying by index
-                    // would make Flutter reuse the old State object (and its
-                    // TextFormField.initialValue, which only seeds on first
-                    // build) for the new occupant of that slot, leaving stale
-                    // text on screen even though _draft.steps is correct.
-                    key: ValueKey(_draft.steps[i]),
-                    index: i,
-                    step: _draft.steps[i],
-                    targetGrams: _draft.targetGramsAt(i),
-                    palette: palette,
-                    onTargetChanged: (grams) => _setStepTargetGrams(i, grams),
-                    onChanged: () => setState(() {}),
-                    onDelete: () => setState(() => _draft.steps.removeAt(i)),
-                    onMoveUp: () => _moveStep(i, -1),
-                    onMoveDown: () => _moveStep(i, 1),
-                  ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed:
-                      () => setState(
-                        () => _draft.steps.add(
-                          BrewStep(
-                            name: 'New step',
-                            seconds: 30,
-                            kind: BrewStepKind.wait,
-                          ),
-                        ),
-                      ),
-                  child: const Text('Add step'),
-                ),
-                if (_errors.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  for (final error in _errors)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(error, style: TextStyle(color: palette.lead)),
                     ),
                 ],
+                onChanged: (method) {
+                  if (method != null) {
+                    setState(() => _draft.method = method);
+                  }
+                },
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('brew-dose-field'),
+                      controller: _doseField,
+                      keyboardType: TextInputType.number,
+                      onChanged: _onDoseChanged,
+                      decoration: const InputDecoration(labelText: 'Dose (g)'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('brew-ratio-field'),
+                      controller: _ratioField,
+                      keyboardType: TextInputType.number,
+                      onChanged: _onRatioChanged,
+                      decoration: const InputDecoration(
+                        labelText: 'Ratio (1:x)',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Total water ${_totalWater.round()}g',
+                style: TextStyle(color: palette.inkSoft),
+              ),
+              const SizedBox(height: 20),
+              for (var i = 0; i < _draft.steps.length; i++)
+                _StepRow(
+                  // Keyed by step identity, not position: BrewStep has no ==
+                  // override, so this is reference identity. Reorder and
+                  // delete shift which index a step sits at; keying by index
+                  // would make Flutter reuse the old State object (and its
+                  // TextFormField.initialValue, which only seeds on first
+                  // build) for the new occupant of that slot, leaving stale
+                  // text on screen even though _draft.steps is correct.
+                  key: ValueKey(_draft.steps[i]),
+                  index: i,
+                  step: _draft.steps[i],
+                  targetGrams: _draft.targetGramsAt(i),
+                  palette: palette,
+                  onTargetChanged: (grams) => _setStepTargetGrams(i, grams),
+                  onChanged: () => setState(() {}),
+                  onDelete: () => setState(() => _draft.steps.removeAt(i)),
+                  onMoveUp: () => _moveStep(i, -1),
+                  onMoveDown: () => _moveStep(i, 1),
+                ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed:
+                    () => setState(
+                      () => _draft.steps.add(
+                        BrewStep(
+                          name: 'New step',
+                          seconds: 30,
+                          kind: BrewStepKind.wait,
+                        ),
+                      ),
+                    ),
+                child: const Text('Add step'),
+              ),
+              if (_errors.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                for (final error in _errors)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(error, style: TextStyle(color: palette.lead)),
+                  ),
               ],
-            ),
+            ],
           ),
         ),
-      );
+      ),
+    );
   }
 }
 

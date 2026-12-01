@@ -115,7 +115,9 @@ class BrewSessionService {
   // }
   Future<void> rescheduleActiveAlarms() async {
     final current = active.value;
-    if (current != null && current.isRunning.value && !current.isFinished.value) {
+    if (current != null &&
+        current.isRunning.value &&
+        !current.isFinished.value) {
       await current.rescheduleBackgroundAlarms();
     }
   }

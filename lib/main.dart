@@ -1,4 +1,4 @@
-  // Gene - Nov, 22, 2026: Import dart:async for unawaited cold-start launch payload fallback in WidgetsBinding post-frame callback.
+// Gene - Nov, 22, 2026: Import dart:async for unawaited cold-start launch payload fallback in WidgetsBinding post-frame callback.
 import 'dart:async';
 
 import 'package:flutter/material.dart';

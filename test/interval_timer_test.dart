@@ -60,38 +60,35 @@ void main() {
       expect(alarmTimes[4], DateTime(2026, 8, 23, 17, 0));
     });
 
-    test(
-      'calculates exact alarm times for 30-min hydration / posture check',
-      () {
-        final startTime = DateTime(2026, 8, 23, 9, 0);
-        final endTime = DateTime(2026, 8, 23, 12, 0); // 3 hours
+    test('calculates exact alarm times for 30-min hydration / posture check', () {
+      final startTime = DateTime(2026, 8, 23, 9, 0);
+      final endTime = DateTime(2026, 8, 23, 12, 0); // 3 hours
 
-        final timer = IntervalTimer(
-          name: 'Stand & Hydrate',
-          startTime: startTime,
-          endTime: endTime,
-          intervalValue: 30,
-          intervalType: IntervalType.minute,
-        );
+      final timer = IntervalTimer(
+        name: 'Stand & Hydrate',
+        startTime: startTime,
+        endTime: endTime,
+        intervalValue: 30,
+        intervalType: IntervalType.minute,
+      );
 
-        // Gene - Oct, 06, 2026: Added assertions for shortIntervalString on 30 min and 15 min interval timers.
-        expect(timer.intervalString, 'Every 30 minutes');
-        expect(timer.shortIntervalString, 'Every 30 min');
-        expect(
-          timer.totalAlarms,
-          7,
-        ); // 9:00, 9:30, 10:00, 10:30, 11:00, 11:30, 12:00
+      // Gene - Oct, 06, 2026: Added assertions for shortIntervalString on 30 min and 15 min interval timers.
+      expect(timer.intervalString, 'Every 30 minutes');
+      expect(timer.shortIntervalString, 'Every 30 min');
+      expect(
+        timer.totalAlarms,
+        7,
+      ); // 9:00, 9:30, 10:00, 10:30, 11:00, 11:30, 12:00
 
-        final sprintTimer = IntervalTimer(
-          name: '15-Min Sprint Drills',
-          startTime: startTime,
-          endTime: endTime,
-          intervalValue: 15,
-          intervalType: IntervalType.minute,
-        );
-        expect(sprintTimer.intervalString, 'Every 15 minutes');
-        expect(sprintTimer.shortIntervalString, 'Every 15 min');
-      },
-    );
+      final sprintTimer = IntervalTimer(
+        name: '15-Min Sprint Drills',
+        startTime: startTime,
+        endTime: endTime,
+        intervalValue: 15,
+        intervalType: IntervalType.minute,
+      );
+      expect(sprintTimer.intervalString, 'Every 15 minutes');
+      expect(sprintTimer.shortIntervalString, 'Every 15 min');
+    });
   });
 }

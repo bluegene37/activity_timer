@@ -271,7 +271,9 @@ class IntervalTimer extends HiveObject {
 
   /// Every alarm time between [startTime] and [endTime], inclusive of the start.
   List<DateTime> getAllAlarmTimes() {
-    if (isPointInTime || !endTime.isAfter(startTime) || intervalInSeconds <= 0) {
+    if (isPointInTime ||
+        !endTime.isAfter(startTime) ||
+        intervalInSeconds <= 0) {
       return <DateTime>[startTime];
     }
     final step = interval;
@@ -311,11 +313,15 @@ class IntervalTimer extends HiveObject {
   // };
   /// 'Every hour', 'Every 30 minutes', or 'Single alert'.
   String get intervalString =>
-      isPointInTime ? 'Single time alert' : intervalType.everyLabel(intervalValue);
+      isPointInTime
+          ? 'Single time alert'
+          : intervalType.everyLabel(intervalValue);
 
   /// 'Every 1 hr', 'Every 15 min', or 'Alert at time'.
   String get shortIntervalString =>
-      isPointInTime ? 'Alert at time' : intervalType.shortEveryLabel(intervalValue);
+      isPointInTime
+          ? 'Alert at time'
+          : intervalType.shortEveryLabel(intervalValue);
 
   // Gene - Nov, 7, 2026: Added JSON serialization helpers so active interval sessions can be persisted and restored even if not yet stored in the interval timers box.
   // Gene - Nov, 8, 2026: Included isPointInTime and activeDays in IntervalTimer.toJson().

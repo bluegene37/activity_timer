@@ -69,14 +69,18 @@ Android release builds look for `android/key.properties` (which is gitignored).
 
 ### iOS Signing (Apple App Store)
 
-<!-- Gene - Nov 5, 2026: Updated Apple Developer Team ID to T7LB768N2Z and documented automated CI distribution signing via GitHub Actions -->
-iOS signing uses Xcode Automatic Signing with Team ID `T7LB768N2Z`.
-<!-- iOS signing uses Xcode Automatic Signing with Team ID `J9V2X635Y6`. -->
-<!-- iOS signing uses Xcode Automatic Signing with Team ID `8AD458D2K2`. -->
+<!-- Gene - Dec, 2, 2026: Removed hardcoded Apple Developer Team IDs from tracked files; local signing uses gitignored LocalSigning.xcconfig and CI extracts TeamIdentifier dynamically from the provisioning profile secret -->
+iOS signing uses local Xcode signing overrides (kept out of git) and automated CI distribution signing via GitHub Secrets.
 
-1. Open `ios/Runner.xcworkspace` in Xcode.
-2. Under **Runner Target** → **Signing & Capabilities**, select Apple Developer Team `T7LB768N2Z`.
-3. In GitHub Actions CI, builds are signed automatically using repository secrets (`BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`, `BUILD_PROVISION_PROFILE_BASE64`) and uploaded straight to Apple TestFlight / App Store Connect using App Store API credentials (`APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY`). Local distribution builds can also be generated via `flutter build ipa --release`.
+1. For local device/archive builds, copy the gitignored signing template and set your Apple Developer Team ID:
+   ```bash
+   cp ios/Flutter/LocalSigning.xcconfig.example ios/Flutter/LocalSigning.xcconfig
+   # Edit ios/Flutter/LocalSigning.xcconfig:
+   # DEVELOPMENT_TEAM = <YOUR_APPLE_TEAM_ID>
+   ```
+   *(Alternatively, open `ios/Runner.xcworkspace` in Xcode and select your Apple Developer Team under **Runner Target** → **Signing & Capabilities**.)*
+2. In GitHub Actions CI, builds are signed automatically using repository secrets (`BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`, `BUILD_PROVISION_PROFILE_BASE64`) — `TeamIdentifier` is extracted automatically from the provisioning profile at runtime — and uploaded straight to Apple TestFlight / App Store Connect using App Store API credentials (`APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY`).
+3. Local unsigned verification archives can be built cleanly with `flutter build ipa --release --no-codesign`.
 
 ---
 

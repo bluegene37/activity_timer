@@ -1,3 +1,7 @@
+<!-- Gene - Dec, 2, 2026: Added canonical reference banner pointing to store/store_listing.md (v1.0.4) -->
+> [!NOTE]
+> This file is the original `1.0.0` store listing draft. For the up-to-date `1.0.4` App Store Connect & Google Play metadata and **What's New** release notes, use [`store/store_listing.md`](../store/store_listing.md) and [`docs/IOS_APP_STORE_RELEASE.md`](IOS_APP_STORE_RELEASE.md).
+
 # Store listing — Activity Timer
 
 Copy-paste source for App Store Connect and the Play Console. Character

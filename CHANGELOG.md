@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Upgraded Gradle wrapper to `9.5.0`, Android Gradle Plugin to `9.3.1`, Kotlin Gradle Plugin to `2.4.20`, and JVM compilation target to Java 17.
 
 ### Fixed
+<!-- Gene - Dec, 2, 2026: Documented iOS notification sound bundling, iOS foreground alert handling, 1h+ pace ring, and zero-secrets CI signing updates for 1.0.4+6 -->
+- **iOS Notification Sound Bundling & Alert Lifecycle**:
+  - Added Xcode `Copy iOS Notification Sounds` build phase to bundle all 9 Linear PCM `.wav` cues into `Runner.app/` root so iOS `UNNotificationSound` plays custom alarm sounds reliably instead of falling back to the system default.
+  - Converted all bundled alarm cues to 16-bit PCM `.wav` (< 30s), added iOS `AppDelegate` platform MethodChannel (`getLocalTimezone`, `openNotificationSettings`), and suppressed duplicate OS banners while the app is active in foreground.
+  - Updated iOS CI pipelines to extract `TeamIdentifier` dynamically from the provisioning profile secret with modern `app-store-connect` export options and no hardcoded Team IDs in source control.
+- **1h+ Timer Progress Ring**:
+  - Displayed visible progress and a 60-second pace ring on timers lasting 1 hour or longer.
 - **QA Responsiveness, Accessibility, Validation & Interval Session Sync**:
   - Resolved narrow-screen and large accessibility text-scale layout overflows across navigation tabs, floating session pills, run screens, edit screens, and duration dialogs.
   - Synchronized `IntervalTimer.isActive` state with active and restored background interval sessions and tightened timer/brew form validation and semantics labels.

@@ -107,9 +107,10 @@ class DatabaseService {
   //         .where((sequence) => sequence.id == id)
   //         .firstOrNull;
   Future<TimerSequence?> getActivitySequence(String id) async {
-    final box = Hive.isBoxOpen(_sequencesBoxName)
-        ? Hive.box<TimerSequence>(_sequencesBoxName)
-        : await _sequences;
+    final box =
+        Hive.isBoxOpen(_sequencesBoxName)
+            ? Hive.box<TimerSequence>(_sequencesBoxName)
+            : await _sequences;
     return box.values.where((sequence) => sequence.id == id).firstOrNull;
   }
 
@@ -196,9 +197,10 @@ class DatabaseService {
   //         .where((timer) => timer.id == id)
   //         .firstOrNull;
   Future<IntervalTimer?> getIntervalTimer(String id) async {
-    final box = Hive.isBoxOpen(_intervalTimersBoxName)
-        ? Hive.box<IntervalTimer>(_intervalTimersBoxName)
-        : await _intervalTimers;
+    final box =
+        Hive.isBoxOpen(_intervalTimersBoxName)
+            ? Hive.box<IntervalTimer>(_intervalTimersBoxName)
+            : await _intervalTimers;
     return box.values.where((timer) => timer.id == id).firstOrNull;
   }
 
@@ -245,9 +247,10 @@ class DatabaseService {
   //         .where((recipe) => recipe.id == id)
   //         .firstOrNull;
   Future<BrewRecipe?> getBrewRecipe(String id) async {
-    final box = Hive.isBoxOpen(_brewRecipesBoxName)
-        ? Hive.box<BrewRecipe>(_brewRecipesBoxName)
-        : await _brewRecipes;
+    final box =
+        Hive.isBoxOpen(_brewRecipesBoxName)
+            ? Hive.box<BrewRecipe>(_brewRecipesBoxName)
+            : await _brewRecipes;
     return box.values.where((recipe) => recipe.id == id).firstOrNull;
   }
 

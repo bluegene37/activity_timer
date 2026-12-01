@@ -739,7 +739,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                                       ),
                                     ),
                                     CupertinoSwitch(
-                                      key: const Key('settings-countdown-beeps'),
+                                      key: const Key(
+                                        'settings-countdown-beeps',
+                                      ),
                                       value:
                                           appController
                                               .countdownBeepsEnabled
@@ -834,7 +836,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                                       ),
                                     ),
                                     CupertinoSwitch(
-                                      key: const Key('settings-halfway-warning'),
+                                      key: const Key(
+                                        'settings-halfway-warning',
+                                      ),
                                       value:
                                           appController
                                               .halfwayWarningEnabled
@@ -930,13 +934,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 'Allowed for background timer alerts';
                             indicatorColor = Colors.green.shade600;
                           } else {
-                            subtitleText = 'Manage system notification settings';
+                            subtitleText =
+                                'Manage system notification settings';
                             indicatorColor = null;
                           }
 
                           return MergeSemantics(
                             child: ListTile(
-                              key: const Key('settings-notification-permissions'),
+                              key: const Key(
+                                'settings-notification-permissions',
+                              ),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 18,
                                 vertical: 6,

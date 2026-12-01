@@ -349,7 +349,8 @@ class BrewRunController {
     }
     final startedAt = _stepStartedAt;
     if (startedAt != null) {
-      final rawElapsed = _carriedMs + _now().difference(startedAt).inMilliseconds;
+      final rawElapsed =
+          _carriedMs + _now().difference(startedAt).inMilliseconds;
       final maxMs = currentStep.seconds * 1000;
       _carriedMs = rawElapsed.clamp(0, maxMs);
       elapsedInStepMs.value = _carriedMs;

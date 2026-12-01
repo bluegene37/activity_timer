@@ -99,3 +99,9 @@ lcov.info
 *.app.zip
 *.xcarchive
 *.xcarchive.zip
+
+# Gene - Dec, 2, 2026: Keep local iOS signing overrides, export options, and additional AI caches out of git.
+ios/Flutter/LocalSigning.xcconfig
+ios/ExportOptions.plist
+graphify-out/
+.omg/
