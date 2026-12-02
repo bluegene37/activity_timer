@@ -6,15 +6,18 @@ App identity: **Activity Timer** · `dev.genexis.activitytimer` · publisher **g
 
 ## App Name (≤30 characters)
 
-Activity Timer
-
-*(14 characters)*
+<!-- Gene - Dec, 2, 2026: use unique App Store name since plain Activity Timer is taken; keep short name for Play and Home Screen -->
+<!-- Activity Timer -->
+- **App Store:** `Activity Timer: Routine & Brew` *(30 characters)*
+- **Google Play / Home Screen Icon:** `Activity Timer` *(14 characters)*
 
 ---
 
 ## Subtitle (App Store, ≤30 characters)
 
-Interval, routine & brew timer
+<!-- Gene - Dec, 2, 2026: pair subtitle with new App Store name to avoid repeating Routine and Brew -->
+<!-- Interval, routine & brew timer -->
+Offline HIIT & interval alerts
 
 *(30 characters)*
 
@@ -140,10 +143,12 @@ When prompted on the App Content → Exact Alarms page in Play Console:
 
 ## 🍎 Apple App Store Connect Release Metadata
 
+<!-- Gene - Dec, 2, 2026: update App Store name and paired subtitle -->
+<!-- Previous values: App Name = `Activity Timer` (14/30), Subtitle = `Interval, routine & brew timer` (30/30) -->
 | Field | Value / Setting |
 |---|---|
-| **App Name** | `Activity Timer` *(14/30 characters)* |
-| **Subtitle** | `Interval, routine & brew timer` *(30/30 characters)* |
+| **App Name** | `Activity Timer: Routine & Brew` *(30/30 characters; Home Screen stays `Activity Timer`)* |
+| **Subtitle** | `Offline HIIT & interval alerts` *(30/30 characters)* |
 | **Bundle ID** | `dev.genexis.activitytimer` |
 | **SKU** | `dev.genexis.activitytimer` |
 | **Primary Language** | English (U.S.) |

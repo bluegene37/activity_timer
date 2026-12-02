@@ -7,10 +7,12 @@ This document provides complete, step-by-step instructions for launching **Activ
 
 ## 📋 Release Summary & Identity
 
+<!-- Gene - Dec, 2, 2026: update App Store name and paired subtitle -->
+<!-- Previous values: App Name = `Activity Timer` (14 / 30 chars), Subtitle = `Interval, routine & brew timer` (30 / 30 chars) -->
 | Attribute | Value |
 |---|---|
-| **App Name** | `Activity Timer` (14 / 30 chars) |
-| **Subtitle** | `Interval, routine & brew timer` (30 / 30 chars) |
+| **App Name** | `Activity Timer: Routine & Brew` (30 / 30 chars; Home Screen icon stays `Activity Timer`) |
+| **Subtitle** | `Offline HIIT & interval alerts` (30 / 30 chars) |
 | **Bundle ID** | `dev.genexis.activitytimer` |
 | **Release Version** | `1.0.4` (`pubspec.yaml`: `1.0.4+6`) |
 | **Git Tag** | `v1.0.4+6` (or `v1.0.4` for clean semver tag) |
@@ -120,7 +122,10 @@ Once the GitHub Actions build finishes and Apple finishes processing the build (
    - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad/` (`1.png` through `10.png`) into the **13" iPad Display** slot.
 
 5. **Enter Metadata & What's New:**  
-   - **Subtitle:** `Interval, routine & brew timer`
+   <!-- Gene - Dec, 2, 2026: sync App Store name and subtitle with store_listing.md -->
+   <!-- - **Subtitle:** `Interval, routine & brew timer` -->
+   - **App Name:** `Activity Timer: Routine & Brew`
+   - **Subtitle:** `Offline HIIT & interval alerts`
    - **Keywords:** `timer,interval timer,workout timer,hiit,tabata,routine,coffee timer,pour over,study,fitness timer`
    - **Support URL:** `https://genexis.dev`
    - **Marketing URL:** `https://genexis.dev`
