@@ -184,9 +184,11 @@ When prompted on the App Content → Exact Alarms page in Play Console:
 - **Does your app use encryption?** Handled automatically by `ITSAppUsesNonExemptEncryption = false` in `ios/Runner/Info.plist`. If ever prompted manually in App Store Connect, select **No** (100% offline utility, zero custom encryption or networking).
 - **Age Rating:** **4+** (No unrestricted web access, no user content, no gambling, no violence).
 
+<!-- Gene - Dec, 2, 2026: update iOS screenshot paths to fresh 1320x2868 iPhone 6.9 and genuine 2064x2752 iPad 13 captures -->
+<!-- Old paths: ios_app_store/iphone/ (1290x2796) and ios_app_store/ipad/ -->
 ### 📱 iOS Production Screenshots Ready for Upload
-- [x] **iPhone 6.7" / 6.9" Super Retina (1290 × 2796 PNG, RGB):**  
-  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone/` (`1.png` – `10.png`)
-- [x] **iPad 13" iPad Pro (2064 × 2752 PNG, RGB):**  
-  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad/` (`1.png` – `10.png`)
+- [x] **iPhone 6.9" Display (1320 × 2868 PNG, 24-bit RGB, zero alpha):**  
+  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone_6.9/` (`01_routines_light.png` – `06_routines_dark.png`)
+- [x] **iPad 13" Display (2064 × 2752 PNG, 24-bit RGB, zero alpha):**  
+  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad_13/` (`01_routines_light.png` – `06_routines_dark.png`)
 

@@ -46,10 +46,12 @@ This document provides complete, step-by-step instructions for launching **Activ
 
 Ready-to-upload screenshot packages verified to Apple App Store Connect specifications:
 
-- **iPhone 6.7" / 6.9" Super Retina (`1290 × 2796` px, 24-bit RGB PNG, Zero Alpha):**  
-  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone/` (Files `1.png` to `10.png`)
+<!-- Gene - Dec, 2, 2026: point to fresh full-bleed 1320x2868 iPhone 6.9 and genuine 2064x2752 iPad 13 simulator captures -->
+<!-- Old Nov 5 paths: ios_app_store/iphone/ (1290x2796 bezel) and ios_app_store/ipad/ (letterboxed phone) -->
+- **iPhone 6.9" Display (`1320 × 2868` px, 24-bit RGB PNG, Zero Alpha):**  
+  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone_6.9/` (`01_routines_light.png` – `06_routines_dark.png`)
 - **iPad Pro 13" Display (`2064 × 2752` px, 24-bit RGB PNG, Zero Alpha):**  
-  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad/` (Files `1.png` to `10.png`)
+  `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad_13/` (`01_routines_light.png` – `06_routines_dark.png`)
 
 *(Optional: Refresh screenshots on a 6.9" iPhone / 13" iPad simulator if you want to showcase the new 1.0.4 Quick Countdown Timer and Alert-by-Time UI.)*
 
@@ -118,8 +120,10 @@ Once the GitHub Actions build finishes and Apple finishes processing the build (
    - Under iOS App on the left sidebar, open **1.0.4 Prepare for Submission** (or click **+** to create version `1.0.4`).
 
 4. **Upload Screenshots:**  
-   - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone/` (`1.png` through `10.png`) into the **6.7" / 6.9" Display** slot.  
-   - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad/` (`1.png` through `10.png`) into the **13" iPad Display** slot.
+   <!-- Gene - Dec, 2, 2026: use new full-bleed iphone_6.9 (1320x2868) and genuine ipad_13 (2064x2752) captures -->
+   <!-- Old paths: ios_app_store/iphone/ and ios_app_store/ipad/ -->
+   - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/iphone_6.9/` (`01` – `06`) into the **iPhone 6.9" Display** slot.  
+   - Drag & drop `~/Documents/personal_projects/screenshots/activity_timer/ios_app_store/ipad_13/` (`01` – `06`) into the **iPad 13" Display** slot.
 
 5. **Enter Metadata & What's New:**  
    <!-- Gene - Dec, 2, 2026: sync App Store name and subtitle with store_listing.md -->
