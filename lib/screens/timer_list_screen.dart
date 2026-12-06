@@ -1,4 +1,6 @@
 import 'dart:async';
+// Gene - Dec, 6, 2026: import dart:ui for smooth drag elevation lerp
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -7,7 +9,8 @@ import 'package:signals/signals_flutter.dart';
 
 import '../controllers/timer_list_controller.dart';
 import '../models/activity_timer.dart';
-import '../models/interval_phase.dart';
+// Gene - Dec, 6, 2026: interval_phase import no longer needed directly after empty-phase Add Phase button
+// import '../models/interval_phase.dart';
 import '../services/locator.dart';
 import '../theme/app_theme.dart';
 
@@ -104,6 +107,8 @@ class _TimerListScreenState extends State<TimerListScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            // Gene - Dec, 6, 2026: replace shrinkWrap ReorderableListView inside SingleChildScrollView with a single ReorderableListView, real drag handles, optional phase/icon display, and empty Add Phase button
+            /*
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(
@@ -875,6 +880,556 @@ class _TimerListScreenState extends State<TimerListScreen> {
                     const SizedBox(height: 24),
                   ],
                 ),
+              ),
+            ),
+            */
+            Expanded(
+              child: SignalBuilder(
+                builder: (_) {
+                  final routine = controller.sequence.value;
+                  final timers = routine.timers;
+
+                  final header = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Activity Summary Card (iOS Inset Grouped)
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardBackground(isDark: isDark),
+                          borderRadius: BorderRadius.circular(
+                            AppTheme.cardRadius,
+                          ),
+                          border: Border.all(
+                            color: AppTheme.separator(isDark: isDark),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.primary.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            CupertinoIcons.flame_fill,
+                                            color: colorScheme.primary,
+                                            size: 12,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            routine.category.toUpperCase(),
+                                            style: TextStyle(
+                                              color: colorScheme.primary,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                // Prep countdown picker
+                                PopupMenuButton<int>(
+                                  initialValue: routine.preparationSeconds,
+                                  onSelected: (val) {
+                                    HapticFeedback.selectionClick();
+                                    controller.updatePreparationSeconds(val);
+                                  },
+                                  tooltip: 'Lead-in Countdown',
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    child: Center(
+                                      widthFactor: 1.0,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              colorScheme
+                                                  .surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(
+                                            AppTheme.pillRadius,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              CupertinoIcons.hourglass,
+                                              size: 12,
+                                              color:
+                                                  colorScheme.onSurfaceVariant,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'Prep: ${routine.preparationSeconds}s',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color:
+                                                    colorScheme
+                                                        .onSurfaceVariant,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  itemBuilder:
+                                      (context) => const [
+                                        PopupMenuItem(
+                                          value: 0,
+                                          child: Text('No Prep (0s)'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 3,
+                                          child: Text('3s Lead-in'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 5,
+                                          child: Text('5s Lead-in (Default)'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: 10,
+                                          child: Text('10s Lead-in'),
+                                        ),
+                                      ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Total Duration',
+                                        style: textTheme.bodySmall,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        controller.formatDuration(
+                                          routine.totalDuration,
+                                        ),
+                                        style: textTheme.titleLarge?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  width: 0.8,
+                                  height: 36,
+                                  color: AppTheme.separator(isDark: isDark),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Total Intervals',
+                                        style: textTheme.bodySmall,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${timers.length}',
+                                        style: textTheme.titleLarge?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+
+                      // Individual Timers Header
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Intervals & Steps',
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          Text(
+                            '${timers.length} items',
+                            style: textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  );
+
+                  final footer = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (timers.isEmpty)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  CupertinoIcons.timer,
+                                  size: 56,
+                                  color: colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.4),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  'No intervals added yet',
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            unawaited(HapticFeedback.selectionClick());
+                            unawaited(controller.addTimer());
+                          },
+                          icon: Icon(
+                            CupertinoIcons.plus,
+                            size: 16,
+                            color: AppTheme.readableAccent(
+                              colorScheme.primary,
+                              isDark: isDark,
+                            ),
+                          ),
+                          label: const Text(
+                            'Add Phase',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(double.infinity, 46),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                  );
+
+                  return ReorderableListView.builder(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20.0,
+                      vertical: 12.0,
+                    ),
+                    buildDefaultDragHandles: false,
+                    header: header,
+                    footer: footer,
+                    itemCount: timers.length,
+                    onReorderItem: controller.reorderTimers,
+                    proxyDecorator: (child, index, animation) {
+                      return AnimatedBuilder(
+                        animation: animation,
+                        builder: (context, proxyChild) {
+                          final animValue = Curves.easeInOut.transform(
+                            animation.value,
+                          );
+                          final elevation = lerpDouble(0, 6, animValue) ?? 0;
+                          return Material(
+                            color: Colors.transparent,
+                            elevation: elevation,
+                            shadowColor: Colors.black26,
+                            borderRadius: BorderRadius.circular(14),
+                            child: proxyChild,
+                          );
+                        },
+                        child: child,
+                      );
+                    },
+                    itemBuilder: (context, index) {
+                      if (index < 0 || index >= timers.length) {
+                        return SizedBox.shrink(
+                          key: ValueKey('empty_$index'),
+                        );
+                      }
+
+                      final timer = timers[index];
+                      final durationText = controller.formatDuration(
+                        timer.durationInSeconds,
+                      );
+                      final phaseColor =
+                          timer.phase.isNone
+                              ? colorScheme.primary
+                              : timer.phase.defaultColor;
+                      final stepIcon = timer.resolvedIcon;
+
+                      return Container(
+                        key: ValueKey(timer.id),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: AppTheme.cardBackground(isDark: isDark),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.separator(isDark: isDark),
+                            width: 0.8,
+                          ),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            // Long-press on the step body also reorders without blocking scroll.
+                            Expanded(
+                              child: ReorderableDelayedDragStartListener(
+                                index: index,
+                                child: Row(
+                                  children: [
+                                    if (stepIcon != null) ...[
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: phaseColor.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Icon(
+                                          stepIcon,
+                                          color: AppTheme.readableAccent(
+                                            phaseColor,
+                                            isDark: isDark,
+                                          ),
+                                          size: 18,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                    ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  timer.name,
+                                                  style: textTheme.titleSmall
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              if (!timer.phase.isNone) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 5,
+                                                        vertical: 2,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: phaseColor
+                                                        .withValues(
+                                                          alpha: 0.15,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          4,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    timer.phase.displayName
+                                                        .toUpperCase(),
+                                                    style: TextStyle(
+                                                      fontSize: 9,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          AppTheme.readableAccent(
+                                                            phaseColor,
+                                                            isDark: isDark,
+                                                          ),
+                                                      letterSpacing: 0.3,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '$durationText${timer.description != null && timer.description!.isNotEmpty ? ' • ${timer.description}' : ''}',
+                                            style: textTheme.bodySmall,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+
+                            // Right Actions
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Edit ${timer.name}',
+                                  icon: Icon(
+                                    CupertinoIcons.pencil,
+                                    color: colorScheme.onSurfaceVariant,
+                                    size: 18,
+                                  ),
+                                  onPressed: () {
+                                    HapticFeedback.selectionClick();
+                                    unawaited(controller.editTimer(index));
+                                  },
+                                  padding: const EdgeInsets.all(8),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 44,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Delete ${timer.name}',
+                                  icon: Icon(
+                                    CupertinoIcons.trash,
+                                    color: colorScheme.onSurfaceVariant,
+                                    size: 18,
+                                  ),
+                                  onPressed: () async {
+                                    final confirm = await showDialog<bool>(
+                                      context: context,
+                                      builder:
+                                          (dialogContext) => AlertDialog(
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                            ),
+                                            title: const Text('Delete Timer'),
+                                            content: Text(
+                                              'Are you sure you want to delete "${timer.name}"?',
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed:
+                                                    () => Navigator.pop(
+                                                      dialogContext,
+                                                      false,
+                                                    ),
+                                                child: const Text('Cancel'),
+                                              ),
+                                              TextButton(
+                                                onPressed:
+                                                    () => Navigator.pop(
+                                                      dialogContext,
+                                                      true,
+                                                    ),
+                                                child: const Text(
+                                                  'Delete',
+                                                  style: TextStyle(
+                                                    color: Colors.red,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                    );
+
+                                    if (confirm == true) {
+                                      unawaited(controller.deleteTimer(index));
+                                    }
+                                  },
+                                  padding: const EdgeInsets.all(8),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 44,
+                                  ),
+                                ),
+                                ReorderableDragStartListener(
+                                  index: index,
+                                  child: Tooltip(
+                                    message: 'Reorder ${timer.name}',
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minWidth: 40,
+                                        minHeight: 44,
+                                      ),
+                                      child: Center(
+                                        widthFactor: 1.0,
+                                        child: Icon(
+                                          CupertinoIcons.line_horizontal_3,
+                                          color: colorScheme.outlineVariant,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  );
+                },
               ),
             ),
 

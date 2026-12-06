@@ -26,6 +26,8 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
   late int _minutes;
   late int _seconds;
   late IntervalPhase _phase;
+  // Gene - Dec, 6, 2026: track optional custom icon key ('none' hides icon, null uses phase default)
+  String? _iconName;
   AlarmSound? _selectedAlarmSound;
   // Gene - Nov, 14, 2026: Track inline name validation error so cleared/blank timer names show clear feedback instead of silently overwriting.
   String? _nameError;
@@ -39,6 +41,7 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
     );
     _selectedAlarmSound = widget.timer.alarmSound;
     _phase = widget.timer.phase;
+    _iconName = widget.timer.iconName;
 
     final int totalSeconds = widget.timer.durationInSeconds;
     _hours = totalSeconds ~/ 3600;
@@ -395,6 +398,277 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
     );
   }
 
+  // Gene - Dec, 6, 2026: resolve active icon and show icon picker sheet with No Icon + custom choices
+  IconData? get _resolvedIcon {
+    if (_iconName == TimerIcons.noneKey) return null;
+    if (_iconName != null) {
+      return TimerIcons.byKey(_iconName)?.icon ?? _phase.icon;
+    }
+    return _phase.icon;
+  }
+
+  String get _resolvedIconLabel {
+    if (_iconName == TimerIcons.noneKey) return 'No Icon';
+    if (_iconName != null) {
+      final match = TimerIcons.byKey(_iconName);
+      if (match != null) return match.label;
+    }
+    return _phase.icon == null ? 'No Icon' : '${_phase.displayName} (Default)';
+  }
+
+  Future<void> _showIconPickerSheet() async {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final accent =
+        _phase.isNone ? colorScheme.primary : _phase.defaultColor;
+    final readableAccent = AppTheme.readableAccent(accent, isDark: isDark);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardBackground(isDark: isDark),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.72;
+        final isNoIconSelected = _resolvedIcon == null;
+
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Select Icon',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close icon picker',
+                        onPressed: () => Navigator.pop(sheetContext),
+                        icon: Icon(
+                          CupertinoIcons.xmark,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Explicit No Icon option so users can keep steps blank.
+                  InkWell(
+                    onTap: () {
+                      unawaited(HapticFeedback.selectionClick());
+                      setState(() {
+                        _iconName = _phase.isNone ? null : TimerIcons.noneKey;
+                      });
+                      Navigator.pop(sheetContext);
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            isNoIconSelected
+                                ? accent.withValues(alpha: 0.14)
+                                : theme.scaffoldBackgroundColor,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color:
+                              isNoIconSelected
+                                  ? accent
+                                  : AppTheme.separator(isDark: isDark),
+                          width: isNoIconSelected ? 1.4 : 0.8,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.hide_source,
+                            size: 18,
+                            color:
+                                isNoIconSelected
+                                    ? readableAccent
+                                    : colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'No Icon',
+                              style: textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color:
+                                    isNoIconSelected
+                                        ? readableAccent
+                                        : colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          if (isNoIconSelected)
+                            Icon(
+                              CupertinoIcons.checkmark_alt,
+                              size: 18,
+                              color: readableAccent,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (!_phase.isNone && _iconName != null) ...[
+                    const SizedBox(height: 8),
+                    InkWell(
+                      onTap: () {
+                        unawaited(HapticFeedback.selectionClick());
+                        setState(() => _iconName = null);
+                        Navigator.pop(sheetContext);
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.scaffoldBackgroundColor,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppTheme.separator(isDark: isDark),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            if (_phase.icon != null) ...[
+                              Icon(
+                                _phase.icon,
+                                size: 18,
+                                color: readableAccent,
+                              ),
+                              const SizedBox(width: 10),
+                            ],
+                            Expanded(
+                              child: Text(
+                                'Use ${_phase.displayName} Default',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Flexible(
+                    child: GridView.builder(
+                      shrinkWrap: true,
+                      itemCount: TimerIcons.all.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 4,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                            childAspectRatio: 1.0,
+                          ),
+                      itemBuilder: (context, index) {
+                        final option = TimerIcons.all[index];
+                        final isSelected =
+                            _iconName == option.key ||
+                            (_iconName == null &&
+                                !_phase.isNone &&
+                                _phase.icon == option.icon);
+                        return Tooltip(
+                          message: option.label,
+                          child: InkWell(
+                            onTap: () {
+                              unawaited(HapticFeedback.selectionClick());
+                              setState(() => _iconName = option.key);
+                              Navigator.pop(sheetContext);
+                            },
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    isSelected
+                                        ? accent.withValues(alpha: 0.16)
+                                        : theme.scaffoldBackgroundColor,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color:
+                                      isSelected
+                                          ? accent
+                                          : AppTheme.separator(isDark: isDark),
+                                  width: isSelected ? 1.4 : 0.8,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    option.icon,
+                                    size: 22,
+                                    color:
+                                        isSelected
+                                            ? readableAccent
+                                            : colorScheme.onSurface,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      option.label,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight:
+                                            isSelected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                        color:
+                                            isSelected
+                                                ? readableAccent
+                                                : colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _selectAlarmSound() async {
     final choice = await showAlarmSoundPicker(
       context,
@@ -457,12 +731,22 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
     }
 
     final trimmedDesc = _descriptionController.text.trim();
+    // Gene - Dec, 6, 2026: persist custom iconName (or clear to null) alongside phase
+    // final updatedTimer = widget.timer.copyWith(
+    //   name: trimmedName,
+    //   durationInSeconds: totalSeconds,
+    //   description: trimmedDesc.isEmpty ? null : trimmedDesc,
+    //   alarmSoundName: _selectedAlarmSound?.name,
+    //   phase: _phase,
+    // );
     final updatedTimer = widget.timer.copyWith(
       name: trimmedName,
       durationInSeconds: totalSeconds,
       description: trimmedDesc.isEmpty ? null : trimmedDesc,
       alarmSoundName: _selectedAlarmSound?.name,
       phase: _phase,
+      iconName: _iconName,
+      clearIconName: _iconName == null,
     );
 
     Navigator.pop(context, updatedTimer);
@@ -550,10 +834,94 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                     width: 0.8,
                   ),
                 ),
+                // Gene - Dec, 6, 2026: include empty None option first in phase selector and add custom Icon picker below it
+                // child: Row(
+                //   children:
+                //       IntervalPhase.values.map((phase) {
+                //         final isSelected = _phase == phase;
+                //         return Expanded(
+                //           child: InkWell(
+                //             onTap: () {
+                //               unawaited(HapticFeedback.selectionClick());
+                //               setState(() => _phase = phase);
+                //             },
+                //             borderRadius: BorderRadius.circular(10),
+                //             child: Container(
+                //               padding: const EdgeInsets.symmetric(
+                //                 horizontal: 2,
+                //                 vertical: 10,
+                //               ),
+                //               decoration: BoxDecoration(
+                //                 color:
+                //                     isSelected
+                //                         ? phase.defaultColor.withValues(
+                //                           alpha: 0.18,
+                //                         )
+                //                         : Colors.transparent,
+                //                 borderRadius: BorderRadius.circular(10),
+                //                 border:
+                //                     isSelected
+                //                         ? Border.all(
+                //                           color: phase.defaultColor,
+                //                           width: 1.2,
+                //                         )
+                //                         : null,
+                //               ),
+                //               child: Builder(
+                //                 builder: (context) {
+                //                   final accentFg = AppTheme.readableAccent(
+                //                     phase.defaultColor,
+                //                     isDark: isDark,
+                //                   );
+                //                   return Column(
+                //                     children: [
+                //                       Icon(
+                //                         phase.icon,
+                //                         size: 18,
+                //                         color:
+                //                             isSelected
+                //                                 ? accentFg
+                //                                 : colorScheme.onSurfaceVariant,
+                //                       ),
+                //                       const SizedBox(height: 4),
+                //                       FittedBox(
+                //                         fit: BoxFit.scaleDown,
+                //                         child: Text(
+                //                           phase.displayName,
+                //                           maxLines: 1,
+                //                           softWrap: false,
+                //                           overflow: TextOverflow.ellipsis,
+                //                           style: TextStyle(
+                //                             fontSize: 11,
+                //                             fontWeight:
+                //                                 isSelected
+                //                                     ? FontWeight.w700
+                //                                     : FontWeight.normal,
+                //                             color:
+                //                                 isSelected
+                //                                     ? accentFg
+                //                                     : colorScheme
+                //                                         .onSurfaceVariant,
+                //                           ),
+                //                         ),
+                //                       ),
+                //                     ],
+                //                   );
+                //                 },
+                //               ),
+                //             ),
+                //           ),
+                //         );
+                //       }).toList(),
+                // ),
                 child: Row(
                   children:
-                      IntervalPhase.values.map((phase) {
+                      IntervalPhase.editorOrder.map((phase) {
                         final isSelected = _phase == phase;
+                        final chipColor =
+                            phase.isNone
+                                ? colorScheme.primary
+                                : phase.defaultColor;
                         return Expanded(
                           child: InkWell(
                             onTap: () {
@@ -561,53 +929,6 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                               setState(() => _phase = phase);
                             },
                             borderRadius: BorderRadius.circular(10),
-                            // Gene - Nov, 14, 2026: Pad and scale phase chips cleanly to eliminate horizontal overflow and guarantee AA contrast on light surfaces.
-                            // child: Container(
-                            //   padding: const EdgeInsets.symmetric(vertical: 10),
-                            //   decoration: BoxDecoration(
-                            //     color:
-                            //         isSelected
-                            //             ? phase.defaultColor.withValues(
-                            //               alpha: 0.18,
-                            //             )
-                            //             : Colors.transparent,
-                            //     borderRadius: BorderRadius.circular(10),
-                            //     border:
-                            //         isSelected
-                            //             ? Border.all(
-                            //               color: phase.defaultColor,
-                            //               width: 1.2,
-                            //             )
-                            //             : null,
-                            //   ),
-                            //   child: Column(
-                            //     children: [
-                            //       Icon(
-                            //         phase.icon,
-                            //         size: 18,
-                            //         color:
-                            //             isSelected
-                            //                 ? phase.defaultColor
-                            //                 : colorScheme.onSurfaceVariant,
-                            //       ),
-                            //       const SizedBox(height: 4),
-                            //       Text(
-                            //         phase.displayName,
-                            //         style: TextStyle(
-                            //           fontSize: 11,
-                            //           fontWeight:
-                            //               isSelected
-                            //                   ? FontWeight.w700
-                            //                   : FontWeight.normal,
-                            //           color:
-                            //               isSelected
-                            //                   ? phase.defaultColor
-                            //                   : colorScheme.onSurfaceVariant,
-                            //         ),
-                            //       ),
-                            //     ],
-                            //   ),
-                            // ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 2,
@@ -616,15 +937,13 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                               decoration: BoxDecoration(
                                 color:
                                     isSelected
-                                        ? phase.defaultColor.withValues(
-                                          alpha: 0.18,
-                                        )
+                                        ? chipColor.withValues(alpha: 0.18)
                                         : Colors.transparent,
                                 borderRadius: BorderRadius.circular(10),
                                 border:
                                     isSelected
                                         ? Border.all(
-                                          color: phase.defaultColor,
+                                          color: chipColor,
                                           width: 1.2,
                                         )
                                         : null,
@@ -632,13 +951,14 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                               child: Builder(
                                 builder: (context) {
                                   final accentFg = AppTheme.readableAccent(
-                                    phase.defaultColor,
+                                    chipColor,
                                     isDark: isDark,
                                   );
                                   return Column(
                                     children: [
                                       Icon(
-                                        phase.icon,
+                                        phase.icon ??
+                                            Icons.remove_circle_outline,
                                         size: 18,
                                         color:
                                             isSelected
@@ -675,6 +995,98 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                           ),
                         );
                       }).toList(),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Optional Icon Selector
+              Text(
+                'Icon',
+                style: textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: () {
+                  unawaited(HapticFeedback.selectionClick());
+                  unawaited(_showIconPickerSheet());
+                },
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardBackground(isDark: isDark),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppTheme.separator(isDark: isDark),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Builder(
+                    builder: (context) {
+                      final activeIcon = _resolvedIcon;
+                      final iconAccent =
+                          _phase.isNone
+                              ? colorScheme.primary
+                              : _phase.defaultColor;
+                      return Row(
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color:
+                                  activeIcon != null
+                                      ? iconAccent.withValues(alpha: 0.15)
+                                      : theme.scaffoldBackgroundColor,
+                              shape: BoxShape.circle,
+                              border:
+                                  activeIcon == null
+                                      ? Border.all(
+                                        color: AppTheme.separator(
+                                          isDark: isDark,
+                                        ),
+                                        width: 0.8,
+                                      )
+                                      : null,
+                            ),
+                            child: Icon(
+                              activeIcon ?? Icons.hide_source,
+                              size: 16,
+                              color:
+                                  activeIcon != null
+                                      ? AppTheme.readableAccent(
+                                        iconAccent,
+                                        isDark: isDark,
+                                      )
+                                      : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              _resolvedIconLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            CupertinoIcons.chevron_right,
+                            color: colorScheme.onSurfaceVariant,
+                            size: 16,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
               const SizedBox(height: 22),

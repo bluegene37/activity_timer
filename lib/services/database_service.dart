@@ -85,6 +85,18 @@ class DatabaseService {
   // Future<void> init() async {
   //   await (_sequences, _intervalTimers, _history, _brewRecipes).wait;
   // }
+  // Gene - Dec, 6, 2026: repair any routines that already have duplicate step ids on startup
+  // // Gene - Nov, 22, 2026: Open _activeSessionsBox on init so cold-start session clear/restore never skips disk state.
+  // /// Open every box the app reads from.
+  // Future<void> init() async {
+  //   await (
+  //     _sequences,
+  //     _intervalTimers,
+  //     _history,
+  //     _brewRecipes,
+  //     _activeSessionsBox,
+  //   ).wait;
+  // }
   /// Open every box the app reads from.
   Future<void> init() async {
     await (
@@ -94,6 +106,57 @@ class DatabaseService {
       _brewRecipes,
       _activeSessionsBox,
     ).wait;
+
+    final sequenceBox = await _sequences;
+    for (final sequence in sequenceBox.values.toList()) {
+      if (sanitizeSequenceTimers(sequence)) {
+        await sequenceBox.put(sequence.id, sequence);
+      }
+    }
+  }
+
+  // Gene - Dec, 6, 2026: drop exact duplicate steps and give edited duplicates fresh ids
+  static bool sanitizeSequenceTimers(TimerSequence sequence) {
+    if (sequence.timers.length < 2) return false;
+    final seen = <String, ActivityTimer>{};
+    final cleaned = <ActivityTimer>[];
+    var changed = false;
+
+    for (final timer in sequence.timers) {
+      final existing = seen[timer.id];
+      if (existing == null) {
+        seen[timer.id] = timer;
+        cleaned.add(timer);
+        continue;
+      }
+      changed = true;
+      final isExactDuplicate =
+          existing.name == timer.name &&
+          existing.durationInSeconds == timer.durationInSeconds &&
+          existing.description == timer.description &&
+          existing.alarmSoundName == timer.alarmSoundName &&
+          existing.phase == timer.phase &&
+          existing.iconName == timer.iconName;
+      if (isExactDuplicate) {
+        continue;
+      }
+      // Keep edited copies under a new id so ReorderableListView keys stay unique.
+      final uniqueCopy = ActivityTimer(
+        name: timer.name,
+        durationInSeconds: timer.durationInSeconds,
+        description: timer.description,
+        alarmSoundName: timer.alarmSoundName,
+        phase: timer.phase,
+        iconName: timer.iconName,
+      );
+      seen[uniqueCopy.id] = uniqueCopy;
+      cleaned.add(uniqueCopy);
+    }
+
+    if (changed) {
+      sequence.timers = cleaned;
+    }
+    return changed;
   }
 
   // ACTIVITY SEQUENCE METHODS
@@ -119,8 +182,14 @@ class DatabaseService {
     return sequence.id;
   }
 
+  // Gene - Dec, 6, 2026: skip disk put inside FakeAsync widget tests so animations like ReorderableListView drop do not deadlock Hive's write lock
+  // Future<void> updateActivitySequence(TimerSequence sequence) async {
+  //   sequence.updatedAt = DateTime.now();
+  //   await (await _sequences).put(sequence.id, sequence);
+  // }
   Future<void> updateActivitySequence(TimerSequence sequence) async {
     sequence.updatedAt = DateTime.now();
+    if (_isInFakeAsync) return;
     await (await _sequences).put(sequence.id, sequence);
   }
 
@@ -142,8 +211,14 @@ class DatabaseService {
     await box.put(sequenceId, sequence);
   }
 
+  // Gene - Dec, 6, 2026: skip append when timer id is already in the routine
+  // Future<void> addTimerToSequence(String sequenceId, ActivityTimer timer) =>
+  //     _editSequence(sequenceId, (sequence) => sequence.timers.add(timer));
   Future<void> addTimerToSequence(String sequenceId, ActivityTimer timer) =>
-      _editSequence(sequenceId, (sequence) => sequence.timers.add(timer));
+      _editSequence(sequenceId, (sequence) {
+        if (sequence.timers.any((t) => t.id == timer.id)) return;
+        sequence.timers.add(timer);
+      });
 
   Future<void> updateTimerInSequence(String sequenceId, ActivityTimer timer) =>
       _editSequence(sequenceId, (sequence) {

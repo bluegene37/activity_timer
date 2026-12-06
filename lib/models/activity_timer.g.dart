@@ -24,13 +24,14 @@ class ActivityTimerAdapter extends TypeAdapter<ActivityTimer> {
       alarmSoundName: fields[4] as String?,
       phase:
           fields[5] == null ? IntervalPhase.work : fields[5] as IntervalPhase,
+      iconName: fields[6] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, ActivityTimer obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(7)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -42,7 +43,9 @@ class ActivityTimerAdapter extends TypeAdapter<ActivityTimer> {
       ..writeByte(4)
       ..write(obj.alarmSoundName)
       ..writeByte(5)
-      ..write(obj.phase);
+      ..write(obj.phase)
+      ..writeByte(6)
+      ..write(obj.iconName);
   }
 
   @override

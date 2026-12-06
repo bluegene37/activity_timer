@@ -18,8 +18,16 @@ class TimerListController {
 
   void onInit() {}
 
+  // Gene - Dec, 6, 2026: repair duplicate step ids when opening an existing routine
+  // /// Points the controller at [incoming], which the route supplies.
+  // void load(TimerSequence incoming) {
+  //   sequence.value = incoming;
+  // }
   /// Points the controller at [incoming], which the route supplies.
   void load(TimerSequence incoming) {
+    if (DatabaseService.sanitizeSequenceTimers(incoming)) {
+      unawaited(_databaseService.updateActivitySequence(incoming));
+    }
     sequence.value = incoming;
   }
 
@@ -34,16 +42,122 @@ class TimerListController {
     } catch (_) {}
   }
 
-  Future<void> addTimer({IntervalPhase phase = IntervalPhase.work}) async {
+  // Gene - Dec, 6, 2026: default new steps to empty none phase, avoid double-adding on the shared Hive routine, and fix onReorderItem index handling
+  // Future<void> addTimer({IntervalPhase phase = IntervalPhase.work}) async {
+  //   final newTimer = ActivityTimer(
+  //     name: phase == IntervalPhase.rest ? 'Rest' : 'New Timer',
+  //     durationInSeconds: phase == IntervalPhase.rest ? 15 : 45,
+  //     phase: phase,
+  //   );
+  //
+  //   final result = await AppPages.push<ActivityTimer>(
+  //     Routes.editTimer,
+  //     extra: newTimer,
+  //   );
+  //
+  //   if (result != null) {
+  //     try {
+  //       final updatedTimers = List<ActivityTimer>.from(sequence.value.timers)
+  //         ..add(result);
+  //       _applyTimers(updatedTimers);
+  //
+  //       await _databaseService.addTimerToSequence(sequence.value.id, result);
+  //     } catch (e) {
+  //       await _reloadSequence();
+  //       await Future<void>.delayed(const Duration(milliseconds: 100));
+  //       UiMessenger().showMessage('Failed to add timer: $e', title: 'Error');
+  //     }
+  //   }
+  // }
+  //
+  // Future<void> editTimer(int index) async {
+  //   if (index < 0 || index >= sequence.value.timers.length) return;
+  //   final timer = sequence.value.timers[index];
+  //
+  //   final result = await AppPages.push<ActivityTimer>(
+  //     Routes.editTimer,
+  //     extra: timer,
+  //   );
+  //
+  //   if (result != null) {
+  //     try {
+  //       final updatedTimers = List<ActivityTimer>.from(sequence.value.timers);
+  //       updatedTimers[index] = result;
+  //
+  //       _applyTimers(updatedTimers);
+  //
+  //       await _databaseService.updateTimerInSequence(sequence.value.id, result);
+  //     } catch (e) {
+  //       await _reloadSequence();
+  //       await Future<void>.delayed(const Duration(milliseconds: 100));
+  //       UiMessenger().showMessage('Failed to update timer: $e', title: 'Error');
+  //     }
+  //   }
+  // }
+  //
+  // Future<void> deleteTimer(int index) async {
+  //   if (index < 0 || index >= sequence.value.timers.length) return;
+  //   final timer = sequence.value.timers[index];
+  //
+  //   try {
+  //     final updatedTimers = List<ActivityTimer>.from(sequence.value.timers)
+  //       ..removeAt(index);
+  //     _applyTimers(updatedTimers);
+  //
+  //     await _databaseService.deleteTimerFromSequence(
+  //       sequence.value.id,
+  //       timer.id,
+  //     );
+  //   } catch (e) {
+  //     await _reloadSequence();
+  //     await Future<void>.delayed(const Duration(milliseconds: 100));
+  //     UiMessenger().showMessage('Failed to delete timer: $e', title: 'Error');
+  //   }
+  // }
+  //
+  // Future<void> reorderTimers(int oldIndex, int newIndex) async {
+  //   final timers = sequence.value.timers;
+  //   if (oldIndex < 0 || oldIndex >= timers.length) return;
+  //   if (newIndex < 0) newIndex = 0;
+  //   if (newIndex > timers.length) newIndex = timers.length;
+  //
+  //   if (oldIndex < newIndex) {
+  //     newIndex -= 1;
+  //   }
+  //
+  //   final updatedTimers = List<ActivityTimer>.from(sequence.value.timers);
+  //   final timer = updatedTimers.removeAt(oldIndex);
+  //   updatedTimers.insert(newIndex, timer);
+  //
+  //   _applyTimers(updatedTimers);
+  //
+  //   try {
+  //     final timerIds = updatedTimers.map((t) => t.id).toList();
+  //     await _databaseService.reorderTimersInSequence(
+  //       sequence.value.id,
+  //       timerIds,
+  //     );
+  //   } catch (e) {
+  //     await _reloadSequence();
+  //     await Future<void>.delayed(const Duration(milliseconds: 100));
+  //     UiMessenger().showMessage('Failed to reorder timers: $e', title: 'Error');
+  //   }
+  // }
+  Future<void> addTimer({IntervalPhase phase = IntervalPhase.none}) async {
     final newTimer = ActivityTimer(
-      name: phase == IntervalPhase.rest ? 'Rest' : 'New Timer',
+      name:
+          phase == IntervalPhase.none
+              ? ''
+              : phase == IntervalPhase.rest
+              ? 'Rest'
+              : 'New Timer',
       durationInSeconds: phase == IntervalPhase.rest ? 15 : 45,
       phase: phase,
     );
 
     final result = await AppPages.push<ActivityTimer>(
       Routes.editTimer,
-      extra: newTimer,
+      extra: (timer: newTimer, isNew: true),
     );
 
     if (result != null) {
@@ -52,7 +166,8 @@ class TimerListController {
           ..add(result);
         _applyTimers(updatedTimers);
 
-        await _databaseService.addTimerToSequence(sequence.value.id, result);
+        // Routine is already mutated in place, so write it straight back to Hive.
+        await _databaseService.updateActivitySequence(sequence.value);
       } catch (e) {
         await _reloadSequence();
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -67,7 +182,7 @@ class TimerListController {
 
     final result = await AppPages.push<ActivityTimer>(
       Routes.editTimer,
-      extra: timer,
+      extra: (timer: timer, isNew: false),
     );
 
     if (result != null) {
@@ -77,7 +192,7 @@ class TimerListController {
 
         _applyTimers(updatedTimers);
 
-        await _databaseService.updateTimerInSequence(sequence.value.id, result);
+        await _databaseService.updateActivitySequence(sequence.value);
       } catch (e) {
         await _reloadSequence();
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -88,17 +203,13 @@ class TimerListController {
 
   Future<void> deleteTimer(int index) async {
     if (index < 0 || index >= sequence.value.timers.length) return;
-    final timer = sequence.value.timers[index];
 
     try {
       final updatedTimers = List<ActivityTimer>.from(sequence.value.timers)
         ..removeAt(index);
       _applyTimers(updatedTimers);
 
-      await _databaseService.deleteTimerFromSequence(
-        sequence.value.id,
-        timer.id,
-      );
+      await _databaseService.updateActivitySequence(sequence.value);
     } catch (e) {
       await _reloadSequence();
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -106,15 +217,14 @@ class TimerListController {
     }
   }
 
+  /// Expects [newIndex] already adjusted for removing [oldIndex], matching
+  /// Flutter's `ReorderableListView.onReorderItem`.
   Future<void> reorderTimers(int oldIndex, int newIndex) async {
     final timers = sequence.value.timers;
     if (oldIndex < 0 || oldIndex >= timers.length) return;
     if (newIndex < 0) newIndex = 0;
-    if (newIndex > timers.length) newIndex = timers.length;
-
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
+    if (newIndex >= timers.length) newIndex = timers.length - 1;
+    if (oldIndex == newIndex) return;
 
     final updatedTimers = List<ActivityTimer>.from(sequence.value.timers);
     final timer = updatedTimers.removeAt(oldIndex);
@@ -123,11 +233,7 @@ class TimerListController {
     _applyTimers(updatedTimers);
 
     try {
-      final timerIds = updatedTimers.map((t) => t.id).toList();
-      await _databaseService.reorderTimersInSequence(
-        sequence.value.id,
-        timerIds,
-      );
+      await _databaseService.updateActivitySequence(sequence.value);
     } catch (e) {
       await _reloadSequence();
       await Future<void>.delayed(const Duration(milliseconds: 100));

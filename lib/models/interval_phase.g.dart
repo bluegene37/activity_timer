@@ -21,6 +21,8 @@ class IntervalPhaseAdapter extends TypeAdapter<IntervalPhase> {
         return IntervalPhase.prepare;
       case 3:
         return IntervalPhase.cooldown;
+      case 4:
+        return IntervalPhase.none;
       default:
         return IntervalPhase.work;
     }
@@ -37,6 +39,8 @@ class IntervalPhaseAdapter extends TypeAdapter<IntervalPhase> {
         writer.writeByte(2);
       case IntervalPhase.cooldown:
         writer.writeByte(3);
+      case IntervalPhase.none:
+        writer.writeByte(4);
     }
   }
 

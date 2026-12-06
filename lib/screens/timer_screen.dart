@@ -577,7 +577,15 @@ class _TimerScreenState extends State<TimerScreen> {
     final loopCount = _c.loopCount.value;
     final activePhase =
         isPreparing ? IntervalPhase.prepare : currentTimer.phase;
-    final phaseColor = _getPhaseColor(activePhase, progress);
+    // Gene - Dec, 6, 2026: pass theme primary as fallback color for empty none phase
+    // final phaseColor = _getPhaseColor(activePhase, progress);
+    final phaseColor = _getPhaseColor(
+      activePhase,
+      progress,
+      colorScheme.primary,
+    );
+    final activeIcon =
+        isPreparing ? IntervalPhase.prepare.icon : currentTimer.resolvedIcon;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final readablePrimary = AppTheme.readableAccent(
       colorScheme.primary,
@@ -648,7 +656,14 @@ class _TimerScreenState extends State<TimerScreen> {
                                 spacing: 8,
                                 runSpacing: 6,
                                 children: [
-                                  _buildPhasePill(activePhase, phaseColor),
+                                  // Gene - Dec, 6, 2026: skip phase pill when step has no phase and no custom icon
+                                  // _buildPhasePill(activePhase, phaseColor),
+                                  if (!activePhase.isNone || activeIcon != null)
+                                    _buildPhasePill(
+                                      activePhase,
+                                      phaseColor,
+                                      icon: activeIcon,
+                                    ),
                                   // if (!_c.isPreparing.value) ...[
                                   if (!isPreparing) ...[
                                     Container(
@@ -1095,7 +1110,17 @@ class _TimerScreenState extends State<TimerScreen> {
     final currentTimer = _c.timers[_c.currentIndex.value];
     final activePhase =
         _c.isPreparing.value ? IntervalPhase.prepare : currentTimer.phase;
-    final phaseColor = _getPhaseColor(activePhase, progress);
+    // Gene - Dec, 6, 2026: pass theme primary as fallback color and resolve custom icon in landscape
+    // final phaseColor = _getPhaseColor(activePhase, progress);
+    final phaseColor = _getPhaseColor(
+      activePhase,
+      progress,
+      colorScheme.primary,
+    );
+    final activeIcon =
+        _c.isPreparing.value
+            ? IntervalPhase.prepare.icon
+            : currentTimer.resolvedIcon;
 
     return SafeArea(
       child: Padding(
@@ -1119,7 +1144,14 @@ class _TimerScreenState extends State<TimerScreen> {
                         spacing: 12,
                         runSpacing: 6,
                         children: [
-                          _buildPhasePill(activePhase, phaseColor),
+                          // Gene - Dec, 6, 2026: skip phase pill when step has no phase and no custom icon
+                          // _buildPhasePill(activePhase, phaseColor),
+                          if (!activePhase.isNone || activeIcon != null)
+                            _buildPhasePill(
+                              activePhase,
+                              phaseColor,
+                              icon: activeIcon,
+                            ),
                           Text(
                             _c.isPreparing.value
                                 ? 'GET READY!'
@@ -1289,12 +1321,54 @@ class _TimerScreenState extends State<TimerScreen> {
   //     ),
   //   );
   // }
-  Widget _buildPhasePill(IntervalPhase phase, Color color) {
+  // Gene - Dec, 6, 2026: support optional custom icon and hide phase label for empty none phase
+  // Widget _buildPhasePill(IntervalPhase phase, Color color) {
+  //   final isDark = Theme.of(context).brightness == Brightness.dark;
+  //   final foregroundColor = AppTheme.readableAccent(color, isDark: isDark);
+  //
+  //   return Container(
+  //     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+  //     decoration: BoxDecoration(
+  //       color: color.withValues(alpha: 0.15),
+  //       borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+  //       border: Border.all(color: color.withValues(alpha: 0.4), width: 1.2),
+  //     ),
+  //     child: Row(
+  //       mainAxisSize: MainAxisSize.min,
+  //       children: [
+  //         Icon(phase.icon, size: 14, color: foregroundColor),
+  //         const SizedBox(width: 6),
+  //         Text(
+  //           phase.displayName.toUpperCase(),
+  //           style: TextStyle(
+  //             color: foregroundColor,
+  //             fontWeight: FontWeight.w800,
+  //             letterSpacing: 0.8,
+  //             fontSize: 11,
+  //           ),
+  //         ),
+  //       ],
+  //     ),
+  //   );
+  // }
+  Widget _buildPhasePill(
+    IntervalPhase phase,
+    Color color, {
+    IconData? icon,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final foregroundColor = AppTheme.readableAccent(color, isDark: isDark);
+    final resolvedIcon = icon;
+
+    if (phase.isNone && resolvedIcon == null) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      padding: EdgeInsets.symmetric(
+        horizontal: phase.isNone ? 10 : 14,
+        vertical: 5,
+      ),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(AppTheme.pillRadius),
@@ -1303,17 +1377,20 @@ class _TimerScreenState extends State<TimerScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(phase.icon, size: 14, color: foregroundColor),
-          const SizedBox(width: 6),
-          Text(
-            phase.displayName.toUpperCase(),
-            style: TextStyle(
-              color: foregroundColor,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              fontSize: 11,
+          if (resolvedIcon != null) ...[
+            Icon(resolvedIcon, size: 14, color: foregroundColor),
+            if (!phase.isNone) const SizedBox(width: 6),
+          ],
+          if (!phase.isNone)
+            Text(
+              phase.displayName.toUpperCase(),
+              style: TextStyle(
+                color: foregroundColor,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                fontSize: 11,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -1356,6 +1433,11 @@ class _TimerScreenState extends State<TimerScreen> {
 
     if (_c.currentIndex.value < _c.timers.length - 1) {
       final nextTimer = _c.timers[_c.currentIndex.value + 1];
+      final nextIcon = nextTimer.resolvedIcon;
+      final nextAccent =
+          nextTimer.phase.isNone
+              ? colorScheme.primary
+              : nextTimer.phase.defaultColor;
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
@@ -1366,12 +1448,17 @@ class _TimerScreenState extends State<TimerScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              nextTimer.phase.icon,
-              size: 15,
-              color: nextTimer.phase.defaultColor,
-            ),
-            const SizedBox(width: 6),
+            // Gene - Dec, 6, 2026: only draw next-step icon when the step has one
+            // Icon(
+            //   nextTimer.phase.icon,
+            //   size: 15,
+            //   color: nextTimer.phase.defaultColor,
+            // ),
+            // const SizedBox(width: 6),
+            if (nextIcon != null) ...[
+              Icon(nextIcon, size: 15, color: nextAccent),
+              const SizedBox(width: 6),
+            ],
             Flexible(
               child: Text(
                 'Next: ${nextTimer.name} (${TimeFormat.clock(nextTimer.durationInSeconds)})',
@@ -1570,13 +1657,27 @@ class _TimerScreenState extends State<TimerScreen> {
     );
   }
 
+  // Gene - Dec, 6, 2026: use theme fallback color when phase is none
+  // /// Phase accent, brightened at the start of a step and dimmed as it runs out.
+  // Color _getPhaseColor(IntervalPhase phase, double progress) {
+  //   final baseColor = switch (phase) {
+  //     IntervalPhase.work => AppTheme.iosOrange, // High-energy Apple Orange
+  //     IntervalPhase.rest => AppTheme.iosBlue, // Apple Blue
+  //     IntervalPhase.prepare => AppTheme.iosYellow, // Apple Yellow Prep
+  //     IntervalPhase.cooldown => AppTheme.iosGreen, // Apple Mint/Green
+  //   };
   /// Phase accent, brightened at the start of a step and dimmed as it runs out.
-  Color _getPhaseColor(IntervalPhase phase, double progress) {
+  Color _getPhaseColor(
+    IntervalPhase phase,
+    double progress,
+    Color fallbackColor,
+  ) {
     final baseColor = switch (phase) {
       IntervalPhase.work => AppTheme.iosOrange, // High-energy Apple Orange
       IntervalPhase.rest => AppTheme.iosBlue, // Apple Blue
       IntervalPhase.prepare => AppTheme.iosYellow, // Apple Yellow Prep
       IntervalPhase.cooldown => AppTheme.iosGreen, // Apple Mint/Green
+      IntervalPhase.none => fallbackColor,
     };
 
     final hsl = HSLColor.fromColor(baseColor);

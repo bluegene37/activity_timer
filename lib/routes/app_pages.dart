@@ -57,11 +57,22 @@ abstract final class AppPages {
           (context, state) =>
               TimerScreen(sequence: state.extra! as TimerSequence),
     ),
+    // Gene - Dec, 6, 2026: accept EditTimerArgs (with isNew) or plain ActivityTimer
+    // GoRoute(
+    //   path: Routes.editTimer,
+    //   builder:
+    //       (context, state) =>
+    //           EditTimerScreen(timer: state.extra! as ActivityTimer),
+    // ),
     GoRoute(
       path: Routes.editTimer,
-      builder:
-          (context, state) =>
-              EditTimerScreen(timer: state.extra! as ActivityTimer),
+      builder: (context, state) {
+        final extra = state.extra;
+        if (extra is EditTimerArgs) {
+          return EditTimerScreen(timer: extra.timer, isNew: extra.isNew);
+        }
+        return EditTimerScreen(timer: extra! as ActivityTimer);
+      },
     ),
     GoRoute(
       path: Routes.intervalTimer,

@@ -1,3 +1,5 @@
+// Gene - Dec, 6, 2026: add typed args for editTimer route so add vs edit title works
+import '../models/activity_timer.dart';
 import '../models/brew_recipe.dart';
 import '../models/interval_timer.dart';
 
@@ -13,6 +15,9 @@ abstract final class Routes {
   static const brew = '/brew';
   static const settings = '/settings';
 }
+
+/// Arguments accepted by [Routes.editTimer].
+typedef EditTimerArgs = ({ActivityTimer timer, bool isNew});
 
 /// Arguments accepted by [Routes.editIntervalTimer].
 typedef EditIntervalTimerArgs = ({IntervalTimer timer, bool isNew});

@@ -82,6 +82,19 @@ class ActivityListController {
       category: template.category,
       preparationSeconds: template.preparationSeconds,
       defaultLoopEnabled: template.defaultLoopEnabled,
+      // Gene - Dec, 6, 2026: carry custom iconName when cloning a preset template
+      // timers:
+      //     template.timers
+      //         .map(
+      //           (t) => ActivityTimer(
+      //             name: t.name,
+      //             durationInSeconds: t.durationInSeconds,
+      //             description: t.description,
+      //             alarmSoundName: t.alarmSoundName,
+      //             phase: t.phase,
+      //           ),
+      //         )
+      //         .toList(),
       timers:
           template.timers
               .map(
@@ -91,6 +104,7 @@ class ActivityListController {
                   description: t.description,
                   alarmSoundName: t.alarmSoundName,
                   phase: t.phase,
+                  iconName: t.iconName,
                 ),
               )
               .toList(),
@@ -195,6 +209,17 @@ class ActivityListController {
     }
 
     try {
+      // Gene - Dec, 6, 2026: sanitize duplicate timer ids in imported routine JSON
+      // final newSequence = TimerSequence(
+      //   name: sequence.name,
+      //   description: sequence.description,
+      //   category: sequence.category,
+      //   preparationSeconds: sequence.preparationSeconds,
+      //   defaultLoopEnabled: sequence.defaultLoopEnabled,
+      //   timers: sequence.timers.map((t) => t.copyWith()).toList(),
+      // );
+      //
+      // await _databaseService.createActivitySequence(newSequence);
       final newSequence = TimerSequence(
         name: sequence.name,
         description: sequence.description,
@@ -203,6 +228,7 @@ class ActivityListController {
         defaultLoopEnabled: sequence.defaultLoopEnabled,
         timers: sequence.timers.map((t) => t.copyWith()).toList(),
       );
+      DatabaseService.sanitizeSequenceTimers(newSequence);
 
       await _databaseService.createActivitySequence(newSequence);
       sequences.add(newSequence);

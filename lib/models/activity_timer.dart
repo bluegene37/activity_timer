@@ -1,3 +1,5 @@
+// Gene - Dec, 6, 2026: import widgets for nullable custom IconData resolution
+import 'package:flutter/widgets.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:uuid/uuid.dart';
 
@@ -8,6 +10,25 @@ part 'activity_timer.g.dart';
 
 @HiveType(typeId: 1)
 class ActivityTimer extends HiveObject {
+  // Gene - Dec, 6, 2026: store optional custom icon key on ActivityTimer
+  // ActivityTimer({
+  //   String? id,
+  //   required this.name,
+  //   required this.durationInSeconds,
+  //   this.description,
+  //   this.alarmSoundName,
+  //   this.phase = IntervalPhase.work,
+  // }) : id = id ?? const Uuid().v4();
+  //
+  // // Gene - Nov, 14, 2026: Safely cast JSON numeric duration so deserialization handles Hive/JSON num values cleanly.
+  // factory ActivityTimer.fromJson(Map<String, dynamic> json) => ActivityTimer(
+  //   id: json['id'] as String?,
+  //   name: json['name'] as String? ?? 'Timer',
+  //   durationInSeconds: (json['durationInSeconds'] as num?)?.toInt() ?? 30,
+  //   description: json['description'] as String?,
+  //   alarmSoundName: json['alarmSoundName'] as String?,
+  //   phase: IntervalPhase.fromString(json['phase'] as String?),
+  // );
   ActivityTimer({
     String? id,
     required this.name,
@@ -15,6 +36,7 @@ class ActivityTimer extends HiveObject {
     this.description,
     this.alarmSoundName,
     this.phase = IntervalPhase.work,
+    this.iconName,
   }) : id = id ?? const Uuid().v4();
 
   // Gene - Nov, 14, 2026: Safely cast JSON numeric duration so deserialization handles Hive/JSON num values cleanly.
@@ -33,6 +55,7 @@ class ActivityTimer extends HiveObject {
     description: json['description'] as String?,
     alarmSoundName: json['alarmSoundName'] as String?,
     phase: IntervalPhase.fromString(json['phase'] as String?),
+    iconName: json['iconName'] as String?,
   );
 
   @HiveField(0)
@@ -53,6 +76,10 @@ class ActivityTimer extends HiveObject {
   @HiveField(5)
   IntervalPhase phase;
 
+  // Gene - Dec, 6, 2026: optional icon key ('none' hides icon, null falls back to phase icon)
+  @HiveField(6)
+  String? iconName;
+
   AlarmSound? get alarmSound {
     final name = alarmSoundName;
     return name == null ? null : AlarmSound.fromString(name);
@@ -66,13 +93,58 @@ class ActivityTimer extends HiveObject {
   bool get isRest => phase == IntervalPhase.rest;
   bool get isPrepare => phase == IntervalPhase.prepare;
   bool get isCooldown => phase == IntervalPhase.cooldown;
+  // Gene - Dec, 6, 2026: check empty phase and resolve custom/default icon
+  bool get isNone => phase == IntervalPhase.none;
 
+  IconData? get resolvedIcon {
+    if (iconName == TimerIcons.noneKey) return null;
+    if (iconName != null) {
+      return TimerIcons.byKey(iconName)?.icon ?? phase.icon;
+    }
+    return phase.icon;
+  }
+
+  String get resolvedIconLabel {
+    if (iconName == TimerIcons.noneKey) return 'No Icon';
+    if (iconName != null) {
+      final match = TimerIcons.byKey(iconName);
+      if (match != null) return match.label;
+    }
+    return phase.icon == null ? 'No Icon' : '${phase.displayName} (Default)';
+  }
+
+  // Gene - Dec, 6, 2026: include iconName and clearIconName in copyWith and toJson
+  // ActivityTimer copyWith({
+  //   String? name,
+  //   int? durationInSeconds,
+  //   String? description,
+  //   String? alarmSoundName,
+  //   IntervalPhase? phase,
+  // }) => ActivityTimer(
+  //   id: id,
+  //   name: name ?? this.name,
+  //   durationInSeconds: durationInSeconds ?? this.durationInSeconds,
+  //   description: description ?? this.description,
+  //   alarmSoundName: alarmSoundName ?? this.alarmSoundName,
+  //   phase: phase ?? this.phase,
+  // );
+  //
+  // Map<String, dynamic> toJson() => {
+  //   'id': id,
+  //   'name': name,
+  //   'durationInSeconds': durationInSeconds,
+  //   'description': description,
+  //   'alarmSoundName': alarmSoundName,
+  //   'phase': phase.name,
+  // };
   ActivityTimer copyWith({
     String? name,
     int? durationInSeconds,
     String? description,
     String? alarmSoundName,
     IntervalPhase? phase,
+    String? iconName,
+    bool clearIconName = false,
   }) => ActivityTimer(
     id: id,
     name: name ?? this.name,
@@ -80,6 +152,7 @@ class ActivityTimer extends HiveObject {
     description: description ?? this.description,
     alarmSoundName: alarmSoundName ?? this.alarmSoundName,
     phase: phase ?? this.phase,
+    iconName: clearIconName ? null : (iconName ?? this.iconName),
   );
 
   Map<String, dynamic> toJson() => {
@@ -89,6 +162,7 @@ class ActivityTimer extends HiveObject {
     'description': description,
     'alarmSoundName': alarmSoundName,
     'phase': phase.name,
+    'iconName': iconName,
   };
 }
 
