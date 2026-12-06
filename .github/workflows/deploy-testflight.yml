@@ -31,6 +31,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Gene - Dec, 6, 2026: check App Store Connect before building so TestFlight bumps patch if pubspec version is already live
+      - name: Resolve iOS Version Against App Store Connect
+        id: ios_version
+        env:
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: |
+          python3 scripts/ios_resolve_version.py \
+            --bundle-id dev.genexis.activitytimer \
+            --pubspec pubspec.yaml \
+            --github-output "$GITHUB_OUTPUT" \
+            --github-env "$GITHUB_ENV"
+
       # Gene - Nov 7, 2026: Configure curl retries via ~/.curlrc to prevent subosito/flutter-action setup.sh exit code 56 timeouts on 2.16GB macOS Flutter SDK download
       - name: Configure curl retry resiliency
         run: |
@@ -140,12 +154,30 @@ jobs:
       #         --export-options-plist=ios/ExportOptions.plist \
       #         --obfuscate --split-debug-info=build/symbols/ios
       #     fi
+      # Gene - Dec, 6, 2026: use resolved iOS version from App Store Connect check when building archive
+      # - name: Build iOS Archive (unsigned)
+      #   run: |
+      #     if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.auto_increment_build }}" != "false" ]; then
+      #       VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+      #       # Gene - Dec, 2, 2026: Raised build number offset from 10 to 50 so deploy-testflight stays strictly above release.yml build 59.
+      #       # BUILD_NUMBER=$(( 10 + ${{ github.run_number }} ))
+      #       BUILD_NUMBER=$(( 50 + ${{ github.run_number }} ))
+      #       echo "Building $VERSION_NAME+$BUILD_NUMBER"
+      #       flutter build ipa --release --no-codesign \
+      #         --build-name="$VERSION_NAME" \
+      #         --build-number="$BUILD_NUMBER" \
+      #         --obfuscate --split-debug-info=build/symbols/ios
+      #     else
+      #       flutter build ipa --release --no-codesign \
+      #         --obfuscate --split-debug-info=build/symbols/ios
+      #     fi
       - name: Build iOS Archive (unsigned)
         run: |
-          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.auto_increment_build }}" != "false" ]; then
+          VERSION_NAME="${{ steps.ios_version.outputs.version }}"
+          if [ -z "$VERSION_NAME" ]; then
             VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
-            # Gene - Dec, 2, 2026: Raised build number offset from 10 to 50 so deploy-testflight stays strictly above release.yml build 59.
-            # BUILD_NUMBER=$(( 10 + ${{ github.run_number }} ))
+          fi
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.auto_increment_build }}" != "false" ]; then
             BUILD_NUMBER=$(( 50 + ${{ github.run_number }} ))
             echo "Building $VERSION_NAME+$BUILD_NUMBER"
             flutter build ipa --release --no-codesign \
@@ -153,7 +185,9 @@ jobs:
               --build-number="$BUILD_NUMBER" \
               --obfuscate --split-debug-info=build/symbols/ios
           else
+            echo "Building $VERSION_NAME with pubspec build number"
             flutter build ipa --release --no-codesign \
+              --build-name="$VERSION_NAME" \
               --obfuscate --split-debug-info=build/symbols/ios
           fi
 

@@ -5,13 +5,33 @@ All notable changes to **Activity Timer** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+<!-- Gene - Dec, 6, 2026: add 1.0.5 release notes and move Dec 6 entries from 1.0.4 -->
+## [1.0.5] - 2026-12-06
+
+### Added
+- **Empty Custom Phases & Step Icon Picker**:
+  - Replaced forced `+ Work / + Rest / + Cool` buttons with a single **Add Phase** action that opens with an empty `None` phase, blank name, and `No Icon` by default.
+  - Added a `None` phase option and an icon picker with `No Icon` plus 30 selectable Material icons for user-defined routine steps.
+
+### Changed
+- **iOS CI Version Check**:
+  - Added an automated App Store Connect released-version check to the iOS release and TestFlight workflows so builds bump the patch version automatically when `pubspec.yaml` matches or trails a live App Store version.
+
+### Fixed
+- **Activity Step Duplication & Drag-and-Drop Reordering**:
+  - Fixed a persistence bug in `TimerListController.addTimer` where newly added steps were appended twice with the same ID, causing missing tiles, empty list gaps, and hidden duplicate steps during playback.
+  - Added automatic startup and load sanitization to drop exact duplicate steps and re-key any edited copies in existing routines.
+  - Replaced the nested `shrinkWrap` reorderable list with a single scrollable `ReorderableListView`, wired interactive drag handles, and removed the double downward index adjustment in `reorderTimers`.
+
 ## [1.0.4] - 2026-11-06
 
 ### Added
 <!-- Gene - Dec, 6, 2026: Document empty custom phase and icon picker added in 1.0.4+7 -->
+<!--
 - **Empty Custom Phases & Step Icon Picker**:
   - Replaced forced `+ Work / + Rest / + Cool` buttons with a single **Add Phase** action that opens with an empty `None` phase, blank name, and `No Icon` by default.
   - Added a `None` phase option and an icon picker with `No Icon` plus 30 selectable Material icons for user-defined routine steps.
+-->
 - **Alert by Time Mode & Day-of-Week Recurrence**:
   - Point-in-time single-clock alerts (`Alert at Time`) alongside periodic interval windows, with quick time preset chips (`+15m`, `+30m`, `+1h`, `9:00 AM`, `12:00 PM`, `6:00 PM`).
   - Weekday recurrence selector (`Every Day`, `Weekdays`, `Weekends`, `One-time`, or custom `M–S` days) and a 1-tap armed schedule switch on each interval card.
@@ -28,10 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 <!-- Gene - Dec, 6, 2026: Document duplicate step persistence fix, auto-sanitization, and drag reorder fixes for 1.0.4+7 -->
+<!--
 - **Activity Step Duplication & Drag-and-Drop Reordering**:
   - Fixed a persistence bug in `TimerListController.addTimer` where newly added steps were appended twice with the same ID, causing missing tiles, empty list gaps, and hidden duplicate steps during playback.
   - Added automatic startup and load sanitization to drop exact duplicate steps and re-key any edited copies in existing routines.
   - Replaced the nested `shrinkWrap` reorderable list with a single scrollable `ReorderableListView`, wired interactive drag handles, and removed the double downward index adjustment in `reorderTimers`.
+-->
 <!-- Gene - Dec, 2, 2026: Documented iOS notification sound bundling, iOS foreground alert handling, 1h+ pace ring, and zero-secrets CI signing updates for 1.0.4+6 -->
 - **iOS Notification Sound Bundling & Alert Lifecycle**:
   - Added Xcode `Copy iOS Notification Sounds` build phase to bundle all 9 Linear PCM `.wav` cues into `Runner.app/` root so iOS `UNNotificationSound` plays custom alarm sounds reliably instead of falling back to the system default.

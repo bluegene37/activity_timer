@@ -1048,8 +1048,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                           //     fontWeight: FontWeight.w700,
                           //   ),
                           // ),
+                          // Gene - Dec, 6, 2026: bump about card version to 1.0.5
+                          // child: Text(
+                          //   '1.0.4',
+                          //   textAlign: TextAlign.end,
+                          //   overflow: TextOverflow.ellipsis,
+                          //   style: textTheme.bodyMedium?.copyWith(
+                          //     fontWeight: FontWeight.w700,
+                          //   ),
+                          // ),
                           child: Text(
-                            '1.0.4',
+                            '1.0.5',
                             textAlign: TextAlign.end,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodyMedium?.copyWith(
