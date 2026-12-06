@@ -1351,11 +1351,7 @@ class _TimerScreenState extends State<TimerScreen> {
   //     ),
   //   );
   // }
-  Widget _buildPhasePill(
-    IntervalPhase phase,
-    Color color, {
-    IconData? icon,
-  }) {
+  Widget _buildPhasePill(IntervalPhase phase, Color color, {IconData? icon}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final foregroundColor = AppTheme.readableAccent(color, isDark: isDark);
     final resolvedIcon = icon;

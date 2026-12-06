@@ -1196,9 +1196,7 @@ class _TimerListScreenState extends State<TimerListScreen> {
                     },
                     itemBuilder: (context, index) {
                       if (index < 0 || index >= timers.length) {
-                        return SizedBox.shrink(
-                          key: ValueKey('empty_$index'),
-                        );
+                        return SizedBox.shrink(key: ValueKey('empty_$index'));
                       }
 
                       final timer = timers[index];

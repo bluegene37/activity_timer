@@ -135,10 +135,11 @@ void main() {
         controller.load(seq);
 
         expect(controller.sequence.value.timers, hasLength(3));
-        expect(
-          controller.sequence.value.timers.map((t) => t.name).toList(),
-          ['Step A', 'Step B', 'Step B Edited'],
-        );
+        expect(controller.sequence.value.timers.map((t) => t.name).toList(), [
+          'Step A',
+          'Step B',
+          'Step B Edited',
+        ]);
         final uniqueIds =
             controller.sequence.value.timers.map((t) => t.id).toSet();
         expect(uniqueIds, hasLength(3));
@@ -186,10 +187,11 @@ void main() {
           () => DatabaseService().getActivitySequence(seq.id),
         );
         expect(stored!.timers, hasLength(3));
-        expect(
-          stored.timers.map((t) => t.name).toList(),
-          ['Stretch', 'Read', 'Meditate'],
-        );
+        expect(stored.timers.map((t) => t.name).toList(), [
+          'Stretch',
+          'Read',
+          'Meditate',
+        ]);
         expect(
           stored.timers.every(
             (t) => t.phase == IntervalPhase.none && t.resolvedIcon == null,
@@ -239,138 +241,141 @@ void main() {
 
         // Downward by 1 (matching Flutter onReorderItem adjusted index).
         await controller.reorderTimers(0, 1);
-        expect(
-          controller.sequence.value.timers.map((t) => t.name).toList(),
-          ['Second', 'First', 'Third'],
-        );
+        expect(controller.sequence.value.timers.map((t) => t.name).toList(), [
+          'Second',
+          'First',
+          'Third',
+        ]);
 
         // Downward to end.
         await controller.reorderTimers(0, 2);
-        expect(
-          controller.sequence.value.timers.map((t) => t.name).toList(),
-          ['First', 'Third', 'Second'],
-        );
+        expect(controller.sequence.value.timers.map((t) => t.name).toList(), [
+          'First',
+          'Third',
+          'Second',
+        ]);
 
         // Upward to start.
         await controller.reorderTimers(2, 0);
-        expect(
-          controller.sequence.value.timers.map((t) => t.name).toList(),
-          ['Second', 'First', 'Third'],
-        );
+        expect(controller.sequence.value.timers.map((t) => t.name).toList(), [
+          'Second',
+          'First',
+          'Third',
+        ]);
 
         final stored = await DatabaseService().getActivitySequence(seq.id);
-        expect(
-          stored!.timers.map((t) => t.name).toList(),
-          ['Second', 'First', 'Third'],
-        );
+        expect(stored!.timers.map((t) => t.name).toList(), [
+          'Second',
+          'First',
+          'Third',
+        ]);
       },
     );
 
-    testWidgets(
-      'dragging a tile by its drag handle moves that exact tile',
-      (tester) async {
-        final seq = TimerSequence(
-          name: 'Drag UI Test',
-          timers: [
-            ActivityTimer(
-              name: 'Alpha',
-              durationInSeconds: 30,
-              phase: IntervalPhase.none,
-            ),
-            ActivityTimer(
-              name: 'Beta',
-              durationInSeconds: 30,
-              phase: IntervalPhase.none,
-            ),
-            ActivityTimer(
-              name: 'Gamma',
-              durationInSeconds: 30,
-              phase: IntervalPhase.none,
-            ),
-          ],
-        );
-        await tester.runAsync(
-          () => DatabaseService().createActivitySequence(seq),
-        );
+    testWidgets('dragging a tile by its drag handle moves that exact tile', (
+      tester,
+    ) async {
+      final seq = TimerSequence(
+        name: 'Drag UI Test',
+        timers: [
+          ActivityTimer(
+            name: 'Alpha',
+            durationInSeconds: 30,
+            phase: IntervalPhase.none,
+          ),
+          ActivityTimer(
+            name: 'Beta',
+            durationInSeconds: 30,
+            phase: IntervalPhase.none,
+          ),
+          ActivityTimer(
+            name: 'Gamma',
+            durationInSeconds: 30,
+            phase: IntervalPhase.none,
+          ),
+        ],
+      );
+      await tester.runAsync(
+        () => DatabaseService().createActivitySequence(seq),
+      );
 
-        await tester.pumpWidget(
-          MaterialApp(home: TimerListScreen(sequence: seq)),
-        );
-        await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(home: TimerListScreen(sequence: seq)),
+      );
+      await tester.pumpAndSettle();
 
-        final alphaHandle = find.byTooltip('Reorder Alpha');
-        final betaHandle = find.byTooltip('Reorder Beta');
-        final gammaHandle = find.byTooltip('Reorder Gamma');
-        expect(alphaHandle, findsOneWidget);
-        expect(gammaHandle, findsOneWidget);
+      final alphaHandle = find.byTooltip('Reorder Alpha');
+      final betaHandle = find.byTooltip('Reorder Beta');
+      final gammaHandle = find.byTooltip('Reorder Gamma');
+      expect(alphaHandle, findsOneWidget);
+      expect(gammaHandle, findsOneWidget);
 
-        // Drag Alpha down past Beta and Gamma so it lands at the bottom.
-        final start = tester.getCenter(alphaHandle);
-        final mid = tester.getCenter(betaHandle);
-        final pastGamma = tester.getCenter(gammaHandle) + const Offset(0, 90);
+      // Drag Alpha down past Beta and Gamma so it lands at the bottom.
+      final start = tester.getCenter(alphaHandle);
+      final mid = tester.getCenter(betaHandle);
+      final pastGamma = tester.getCenter(gammaHandle) + const Offset(0, 90);
 
-        final gesture = await tester.startGesture(start);
-        await tester.pump(const Duration(milliseconds: 50));
-        await gesture.moveTo(mid);
-        await tester.pump(const Duration(milliseconds: 100));
-        await gesture.moveTo(pastGamma);
-        await tester.pump(const Duration(milliseconds: 100));
-        await gesture.up();
-        await tester.pumpAndSettle();
-        // Flush the Hive write triggered when the drop animation completed.
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+      final gesture = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(mid);
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.moveTo(pastGamma);
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      // Flush the Hive write triggered when the drop animation completed.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
 
-        expect(
-          locator<TimerListController>()
-              .sequence
-              .value
-              .timers
-              .map((t) => t.name)
-              .toList(),
-          ['Beta', 'Gamma', 'Alpha'],
-        );
-      },
-    );
+      expect(
+        locator<TimerListController>().sequence.value.timers
+            .map((t) => t.name)
+            .toList(),
+        ['Beta', 'Gamma', 'Alpha'],
+      );
+    });
   });
 
   group('Custom phase & icon selection', () {
-    test('IntervalPhase.none and iconName round-trip via JSON and Hive', () async {
-      final timer = ActivityTimer(
-        name: 'Morning Tea',
-        durationInSeconds: 180,
-        phase: IntervalPhase.none,
-        iconName: 'coffee',
-      );
-      expect(timer.isNone, isTrue);
-      expect(timer.resolvedIcon, Icons.coffee_outlined);
-      expect(timer.resolvedIconLabel, 'Coffee');
+    test(
+      'IntervalPhase.none and iconName round-trip via JSON and Hive',
+      () async {
+        final timer = ActivityTimer(
+          name: 'Morning Tea',
+          durationInSeconds: 180,
+          phase: IntervalPhase.none,
+          iconName: 'coffee',
+        );
+        expect(timer.isNone, isTrue);
+        expect(timer.resolvedIcon, Icons.coffee_outlined);
+        expect(timer.resolvedIconLabel, 'Coffee');
 
-      final fromJson = ActivityTimer.fromJson(timer.toJson());
-      expect(fromJson.phase, IntervalPhase.none);
-      expect(fromJson.iconName, 'coffee');
-      expect(fromJson.resolvedIcon, Icons.coffee_outlined);
+        final fromJson = ActivityTimer.fromJson(timer.toJson());
+        expect(fromJson.phase, IntervalPhase.none);
+        expect(fromJson.iconName, 'coffee');
+        expect(fromJson.resolvedIcon, Icons.coffee_outlined);
 
-      final hiddenIconWork = ActivityTimer(
-        name: 'Silent Work',
-        durationInSeconds: 60,
-        phase: IntervalPhase.work,
-        iconName: TimerIcons.noneKey,
-      );
-      expect(hiddenIconWork.resolvedIcon, isNull);
-      expect(hiddenIconWork.resolvedIconLabel, 'No Icon');
+        final hiddenIconWork = ActivityTimer(
+          name: 'Silent Work',
+          durationInSeconds: 60,
+          phase: IntervalPhase.work,
+          iconName: TimerIcons.noneKey,
+        );
+        expect(hiddenIconWork.resolvedIcon, isNull);
+        expect(hiddenIconWork.resolvedIconLabel, 'No Icon');
 
-      final seq = TimerSequence(
-        name: 'Custom Icons Routine',
-        timers: [timer, hiddenIconWork],
-      );
-      await DatabaseService().createActivitySequence(seq);
-      final stored = await DatabaseService().getActivitySequence(seq.id);
-      expect(stored!.timers[0].phase, IntervalPhase.none);
-      expect(stored.timers[0].iconName, 'coffee');
-      expect(stored.timers[1].iconName, TimerIcons.noneKey);
-    });
+        final seq = TimerSequence(
+          name: 'Custom Icons Routine',
+          timers: [timer, hiddenIconWork],
+        );
+        await DatabaseService().createActivitySequence(seq);
+        final stored = await DatabaseService().getActivitySequence(seq.id);
+        expect(stored!.timers[0].phase, IntervalPhase.none);
+        expect(stored.timers[0].iconName, 'coffee');
+        expect(stored.timers[1].iconName, TimerIcons.noneKey);
+      },
+    );
 
     testWidgets(
       'EditTimerScreen lets user pick custom icon or No Icon and returns updated timer',

@@ -421,8 +421,7 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final isDark = theme.brightness == Brightness.dark;
-    final accent =
-        _phase.isNone ? colorScheme.primary : _phase.defaultColor;
+    final accent = _phase.isNone ? colorScheme.primary : _phase.defaultColor;
     final readableAccent = AppTheme.readableAccent(accent, isDark: isDark);
 
     await showModalBottomSheet<void>(
