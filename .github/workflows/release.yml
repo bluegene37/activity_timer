@@ -39,6 +39,28 @@ on:
         description: 'Target version tag (e.g., v1.0.0)'
         required: false
         type: string
+      # Gene - Dec, 7, 2026: opt-in iOS App Store Distribution mode (default stays TestFlight-only)
+      ios_distribution:
+        description: 'iOS App Store Distribution mode (testflight, prepare, submit)'
+        required: false
+        default: 'testflight'
+        type: choice
+        options:
+          - testflight
+          - prepare
+          - submit
+      ios_release_type:
+        description: 'App Store release timing after approval (AFTER_APPROVAL, MANUAL)'
+        required: false
+        default: 'AFTER_APPROVAL'
+        type: choice
+        options:
+          - AFTER_APPROVAL
+          - MANUAL
+      ios_whats_new:
+        description: 'Optional App Store release notes (defaults to CHANGELOG.md)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -579,7 +601,28 @@ jobs:
       #       flutter build ipa --release --no-codesign \
       #         --obfuscate --split-debug-info=build/symbols/ios
       #     fi
+      # Gene - Dec, 7, 2026: expose version_name and build_number outputs for App Store Distribution upload
+      # - name: Build iOS Archive (unsigned)
+      #   run: |
+      #     VERSION_NAME="${{ steps.ios_version.outputs.version }}"
+      #     if [ -z "$VERSION_NAME" ]; then
+      #       VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+      #     fi
+      #     if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.auto_increment_build }}" != "false" ]; then
+      #       BUILD_NUMBER=$(( 50 + ${{ github.run_number }} ))
+      #       echo "Building $VERSION_NAME+$BUILD_NUMBER"
+      #       flutter build ipa --release --no-codesign \
+      #         --build-name="$VERSION_NAME" \
+      #         --build-number="$BUILD_NUMBER" \
+      #         --obfuscate --split-debug-info=build/symbols/ios
+      #     else
+      #       echo "Building $VERSION_NAME with pubspec build number"
+      #       flutter build ipa --release --no-codesign \
+      #         --build-name="$VERSION_NAME" \
+      #         --obfuscate --split-debug-info=build/symbols/ios
+      #     fi
       - name: Build iOS Archive (unsigned)
+        id: ios_build
         run: |
           VERSION_NAME="${{ steps.ios_version.outputs.version }}"
           if [ -z "$VERSION_NAME" ]; then
@@ -593,11 +636,18 @@ jobs:
               --build-number="$BUILD_NUMBER" \
               --obfuscate --split-debug-info=build/symbols/ios
           else
-            echo "Building $VERSION_NAME with pubspec build number"
+            PUBSPEC_FULL=$(sed -n 's/^version:[[:space:]]*\([^[:space:]#]*\).*/\1/p' pubspec.yaml | head -n 1)
+            case "$PUBSPEC_FULL" in
+              *+*) BUILD_NUMBER="${PUBSPEC_FULL#*+}" ;;
+              *) BUILD_NUMBER="1" ;;
+            esac
+            echo "Building $VERSION_NAME+$BUILD_NUMBER (pubspec build number)"
             flutter build ipa --release --no-codesign \
               --build-name="$VERSION_NAME" \
               --obfuscate --split-debug-info=build/symbols/ios
           fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
 
       # Gene - Nov 6, 2026: Synchronized export and TestFlight upload steps with deploy-testflight.yml without fragile conditions
       # - name: Export and Sign IPA
@@ -653,6 +703,26 @@ jobs:
           issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
           api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
           api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+
+      # Gene - Dec, 7, 2026: optionally create/update App Store version, attach build, and submit for App Review
+      - name: Update App Store Distribution
+        id: ios_distribution
+        if: github.event.inputs.ios_distribution == 'prepare' || github.event.inputs.ios_distribution == 'submit'
+        env:
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          IOS_WHATS_NEW: ${{ github.event.inputs.ios_whats_new }}
+        run: |
+          python3 scripts/ios_submit_distribution.py \
+            --bundle-id dev.genexis.activitytimer \
+            --version "${{ steps.ios_build.outputs.version_name }}" \
+            --build-number "${{ steps.ios_build.outputs.build_number }}" \
+            --mode "${{ github.event.inputs.ios_distribution }}" \
+            --release-type "${{ github.event.inputs.ios_release_type || 'AFTER_APPROVAL' }}" \
+            --changelog CHANGELOG.md \
+            --whats-new "$IOS_WHATS_NEW" \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Stage iOS Distribution Artifacts
         run: |

@@ -125,6 +125,8 @@ For pushing internal testing builds directly to Google Play without creating a g
 
 You can trigger store deployments directly from the terminal without manual web clicks or automatic CI runs on push:
 
+<!-- Gene - Dec, 7, 2026: document ios_distribution prepare/submit options alongside TestFlight and Play Store commands -->
+<!--
 ```bash
 # Deploy both Apple TestFlight and Google Play (Closed Testing):
 gh workflow run release.yml -f platform=all
@@ -138,8 +140,31 @@ gh workflow run release.yml -f platform=android -f track=internal
 # Deploy only to Google Play Closed Testing (alpha default):
 gh workflow run release.yml -f platform=android
 ```
+-->
+```bash
+# Deploy both Apple TestFlight and Google Play (Closed Testing):
+gh workflow run release.yml -f platform=all
 
-*(Note: Build numbers auto-increment via the GitHub run number to prevent collision on App Store Connect and Google Play Console).*
+# Deploy only to Apple TestFlight:
+gh workflow run release.yml -f platform=ios
+
+# Stage iOS App Store Distribution (creates/updates version, fills What's New, attaches build) without submitting:
+gh workflow run release.yml -f platform=ios -f ios_distribution=prepare
+
+# Full iOS App Store Distribution (stages metadata/build, sets AFTER_APPROVAL, and submits for App Review):
+gh workflow run release.yml -f platform=ios -f ios_distribution=submit
+
+# Full iOS App Store + Google Play production release:
+gh workflow run release.yml -f platform=all -f ios_distribution=submit -f track=production
+
+# Deploy only to Google Play Internal Testing:
+gh workflow run release.yml -f platform=android -f track=internal
+
+# Deploy only to Google Play Closed Testing (alpha default):
+gh workflow run release.yml -f platform=android
+```
+
+*(Note: Build numbers auto-increment via the GitHub run number to prevent collision on App Store Connect and Google Play Console. Using `ios_distribution=prepare` or `submit` requires `APPSTORE_KEY_ID` to have **App Manager** or **Admin** permissions in App Store Connect.)*
 
 ---
 
