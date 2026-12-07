@@ -80,6 +80,23 @@ import flutter_local_notifications
             result(success)
           }
         }
+      // Gene - Dec, 8, 2026: open http/https links from settings
+      case "openUrl":
+        guard
+          let args = call.arguments as? [String: Any],
+          let rawUrl = args["url"] as? String,
+          let url = URL(string: rawUrl),
+          let scheme = url.scheme?.lowercased(),
+          scheme == "https" || scheme == "http"
+        else {
+          result(false)
+          return
+        }
+        DispatchQueue.main.async {
+          UIApplication.shared.open(url, options: [:]) { success in
+            result(success)
+          }
+        }
       default:
         result(FlutterMethodNotImplemented)
       }

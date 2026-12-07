@@ -10,6 +10,8 @@ import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+// Gene - Dec, 8, 2026: import Locale for scheme check
+import java.util.Locale
 import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
@@ -25,6 +27,11 @@ class MainActivity : FlutterActivity() {
         }
         "openNotificationSettings" -> {
           result.success(openAppNotificationSettings())
+        }
+        // Gene - Dec, 8, 2026: open http/https links from settings
+        "openUrl" -> {
+          val rawUrl = call.argument<String>("url")
+          result.success(openExternalUrl(rawUrl))
         }
         else -> result.notImplemented()
       }
@@ -56,6 +63,27 @@ class MainActivity : FlutterActivity() {
       } catch (_: Throwable) {
         false
       }
+    }
+  }
+
+  // Gene - Dec, 8, 2026: launch external browser for http/https urls
+  private fun openExternalUrl(rawUrl: String?): Boolean {
+    if (rawUrl.isNullOrBlank()) {
+      return false
+    }
+    return try {
+      val uri = Uri.parse(rawUrl)
+      val scheme = uri.scheme?.lowercase(Locale.ROOT)
+      if (scheme != "https" && scheme != "http") {
+        return false
+      }
+      val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
+      true
+    } catch (_: Throwable) {
+      false
     }
   }
 }

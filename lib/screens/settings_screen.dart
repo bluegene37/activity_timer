@@ -58,6 +58,11 @@ class _SettingsScreenState extends State<SettingsScreen>
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final isDark = theme.brightness == Brightness.dark;
+    // Gene - Dec, 8, 2026: keep developer link accent readable in light and dark themes
+    final linkColor = AppTheme.readableAccent(
+      colorScheme.primary,
+      isDark: isDark,
+    );
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -1075,30 +1080,82 @@ class _SettingsScreenState extends State<SettingsScreen>
                         height: 1,
                         color: AppTheme.separator(isDark: isDark),
                       ),
-                      ListTile(
-                        title: Text(
-                          'Developer',
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        // ListTile gives its trailing widget the width it
-                        // asks for, so at accessibility text sizes this value
-                        // claimed the whole tile and the title vanished.
-                        trailing: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 140),
-                          child: Text(
-                            'genexis.dev',
-                            textAlign: TextAlign.end,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
+                      // ListTile(
+                      //   title: Text(
+                      //     'Developer',
+                      //     style: textTheme.titleSmall?.copyWith(
+                      //       fontWeight: FontWeight.w600,
+                      //     ),
+                      //   ),
+                      //   // ListTile gives its trailing widget the width it
+                      //   // asks for, so at accessibility text sizes this value
+                      //   // claimed the whole tile and the title vanished.
+                      //   trailing: ConstrainedBox(
+                      //     constraints: const BoxConstraints(maxWidth: 140),
+                      //     child: Text(
+                      //       'genexis.dev',
+                      //       textAlign: TextAlign.end,
+                      //       overflow: TextOverflow.ellipsis,
+                      //       style: textTheme.bodyMedium?.copyWith(
+                      //         fontWeight: FontWeight.w700,
+                      //       ),
+                      //     ),
+                      //   ),
+                      //   contentPadding: const EdgeInsets.symmetric(
+                      //     horizontal: 18,
+                      //     vertical: 2,
+                      //   ),
+                      // ),
+                      // Gene - Dec, 8, 2026: make developer row open genexis.dev in browser
+                      Semantics(
+                        link: true,
+                        child: MergeSemantics(
+                          child: ListTile(
+                            key: const Key('settings-developer-link'),
+                            title: Text(
+                              'Developer',
+                              style: textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
+                            trailing: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 140),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      SettingsController.developerName,
+                                      textAlign: TextAlign.end,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: linkColor,
+                                        decoration: TextDecoration.underline,
+                                        decorationColor: linkColor,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    CupertinoIcons.arrow_up_right_square,
+                                    size: 16,
+                                    color: linkColor,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 2,
+                            ),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(controller.openDeveloperWebsite());
+                            },
                           ),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 2,
                         ),
                       ),
                     ],

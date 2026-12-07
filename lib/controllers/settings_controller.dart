@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+// Gene - Dec, 8, 2026: import MethodChannel support
+import 'package:flutter/services.dart';
 // Gene - Nov, 22, 2026: Expose NotificationPermissionStatus signal and OS permission recovery helpers for SettingsScreen.
 import 'package:signals/signals_flutter.dart';
 
@@ -13,6 +15,13 @@ import '../services/ui_messenger.dart';
 import 'app_controller.dart';
 
 class SettingsController {
+  // Gene - Dec, 8, 2026: open developer website via platform channel
+  static const String developerName = 'genexis.dev';
+  static const String developerWebsiteUrl = 'https://genexis.dev';
+  static const MethodChannel _platformChannel = MethodChannel(
+    'dev.genexis.activitytimer/platform',
+  );
+
   final CuePlayer _cuePlayer = AudioCuePlayer();
   late final AppController _appController;
   final notificationStatus = signal<NotificationPermissionStatus>(
@@ -91,4 +100,23 @@ class SettingsController {
   /// while picking is what you get while running.
   Future<void> previewAlarmSound(AlarmSound sound) =>
       _cuePlayer.playAlarm(sound);
+
+  // Gene - Dec, 8, 2026: launch genexis.dev in external browser and show fallback snackbar on failure
+  Future<bool> openDeveloperWebsite() async {
+    var opened = false;
+    try {
+      opened =
+          await _platformChannel.invokeMethod<bool>(
+            'openUrl',
+            <String, String>{'url': developerWebsiteUrl},
+          ) ??
+          false;
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened) {
+      UiMessenger().showMessage('Could not open $developerName');
+    }
+    return opened;
+  }
 }
