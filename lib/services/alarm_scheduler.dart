@@ -17,21 +17,51 @@ import 'package:flutter/services.dart'
 // Gene - Nov, 06, 2026: Added widgets, routes, and session service imports to support notification tap handling.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+// Gene - Dec, 21, 2026: look up the active GoRouter from navigator context so createRouter() works too
+import 'package:go_router/go_router.dart';
+// Gene - Dec, 21, 2026: init Hive in background notification action isolate
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../hive_registrar.g.dart';
+import '../models/activity_timer.dart';
 import '../models/alarm_sound.dart';
+import '../models/brew_recipe.dart';
+import '../models/interval_timer.dart';
 // Gene - Nov, 22, 2026: Read user sound and vibration preferences for OS notifications.
 import '../models/settings.dart';
+// Gene - Dec, 21, 2026: re-enable route imports so notification taps open the timer screen directly
+import '../routes/app_pages.dart';
+import '../routes/app_routes.dart';
 // Gene - Nov, 7, 2026: Commented out unused route imports after updating notification tap handler to surface MainNavigation with the running floater via UiMessenger.
 // import '../routes/app_pages.dart';
 // import '../routes/app_routes.dart';
 import 'activity_session_service.dart';
 import 'brew_session_service.dart';
 import 'cue_player.dart';
+import 'database_service.dart';
 import 'interval_session_service.dart';
 import 'ui_messenger.dart';
+
+// Gene - Dec, 21, 2026: handle Dismiss and Snooze 5m in a background isolate without forcing the app open
+@pragma('vm:entry-point')
+Future<void> notificationTapBackground(NotificationResponse response) async {
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+    await Hive.initFlutter();
+    try {
+      Hive.registerAdapters();
+    } catch (_) {}
+    final db = DatabaseService();
+    await db.init();
+    await AppSettings().loadSettings();
+    tz_data.initializeTimeZones();
+    await LocalNotificationAlarmScheduler.configureLocalTimeZoneForBackground();
+    await LocalNotificationAlarmScheduler.handleBackgroundAction(response);
+  } catch (_) {}
+}
 
 /// One alarm the OS should raise on its own, at [at].
 // Gene - Nov, 06, 2026: Preserved original ScheduledAlarm implementation.
@@ -77,6 +107,7 @@ import 'ui_messenger.dart';
 // }
 
 // Gene - Nov, 06, 2026: Added payload property to ScheduledAlarm to support deep navigation when tapping background notifications.
+// Gene - Dec, 21, 2026: add muted flag and repeating trigger support to ScheduledAlarm
 @immutable
 class ScheduledAlarm {
   const ScheduledAlarm({
@@ -87,6 +118,8 @@ class ScheduledAlarm {
     this.sound,
     this.isCompletion = false,
     this.payload,
+    this.muted = false,
+    this.matchDateTimeComponents,
   });
 
   /// Stable within a session; ids are reused across reschedules so a stale
@@ -105,6 +138,12 @@ class ScheduledAlarm {
   /// Route/session payload used when the notification is tapped.
   final String? payload;
 
+  /// Per-session mute override so muting one timer does not silence others.
+  final bool muted;
+
+  /// Optional OS repeating pattern for recurring alerts.
+  final DateTimeComponents? matchDateTimeComponents;
+
   @override
   bool operator ==(Object other) =>
       other is ScheduledAlarm &&
@@ -114,14 +153,26 @@ class ScheduledAlarm {
       other.body == body &&
       other.sound == sound &&
       other.isCompletion == isCompletion &&
-      other.payload == payload;
+      other.payload == payload &&
+      other.muted == muted &&
+      other.matchDateTimeComponents == matchDateTimeComponents;
 
   @override
-  int get hashCode =>
-      Object.hash(id, at, title, body, sound, isCompletion, payload);
+  int get hashCode => Object.hash(
+    id,
+    at,
+    title,
+    body,
+    sound,
+    isCompletion,
+    payload,
+    muted,
+    matchDateTimeComponents,
+  );
 
   @override
-  String toString() => 'ScheduledAlarm($id, $at, $title, payload: $payload)';
+  String toString() =>
+      'ScheduledAlarm($id, $at, $title, payload: $payload, muted: $muted)';
 }
 
 /// Raises alarms while the app is backgrounded or the screen is locked.
@@ -145,18 +196,44 @@ abstract interface class AlarmScheduler {
 }
 
 // Gene - Nov, 22, 2026: Expose current OS notification & exact alarm permission status for SettingsScreen.
+// Gene - Dec, 21, 2026: expose detailed iOS alert/sound/provisional flags and Android full-screen intent status
+// @immutable
+// class NotificationPermissionStatus {
+//   const NotificationPermissionStatus({
+//     this.notificationsEnabled,
+//     this.exactAlarmsEnabled,
+//   });
+//
+//   final bool? notificationsEnabled;
+//   final bool? exactAlarmsEnabled;
+//
+//   bool get needsAttention =>
+//       notificationsEnabled == false || exactAlarmsEnabled == false;
+// }
 @immutable
 class NotificationPermissionStatus {
   const NotificationPermissionStatus({
     this.notificationsEnabled,
     this.exactAlarmsEnabled,
+    this.iosAlertsEnabled,
+    this.iosSoundsEnabled,
+    this.iosProvisionalOnly,
+    this.fullScreenIntentEnabled,
   });
 
   final bool? notificationsEnabled;
   final bool? exactAlarmsEnabled;
+  final bool? iosAlertsEnabled;
+  final bool? iosSoundsEnabled;
+  final bool? iosProvisionalOnly;
+  final bool? fullScreenIntentEnabled;
 
   bool get needsAttention =>
-      notificationsEnabled == false || exactAlarmsEnabled == false;
+      notificationsEnabled == false ||
+      exactAlarmsEnabled == false ||
+      iosAlertsEnabled == false ||
+      iosSoundsEnabled == false ||
+      iosProvisionalOnly == true;
 }
 
 /// The production scheduler, backed by OS local notifications.
@@ -181,29 +258,23 @@ class _PluginScheduleState {
       <int, List<ScheduledAlarm>>{};
   final Map<int, DateTime Function()> clockByBlock =
       <int, DateTime Function()>{};
+  // Gene - Dec, 21, 2026: track unfired alarms cancelled on resume so Dart plays the missed cue
+  final Map<int, bool> unfiredAlarmCancelledOnResume = <int, bool>{};
   Future<bool>? permissionRequestInFlight;
   bool permissionGranted = false;
+  // Gene - Dec, 21, 2026: remember whether we already showed the OS permission dialog
+  bool hasPromptedPermission = false;
 
   Map<int, DateTime> pendingFor(int idBase) =>
       pendingByBlock.putIfAbsent(idBase, () => <int, DateTime>{});
 }
 
 class LocalNotificationAlarmScheduler implements AlarmScheduler {
-  // Gene - Nov, 8, 2026: Added optional clock parameter, operation serialization, and scheduled fire-time tracking so cancelAll never silences already-delivered notifications.
-  // LocalNotificationAlarmScheduler({
-  //   FlutterLocalNotificationsPlugin? plugin,
-  //   this.idBase = activityIdBase,
-  // }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
-  // Gene - Nov, 15, 2026: Route default plugin calls through a single shared _defaultPlugin so separate controller schedulers serialize on the same Expando-backed state.
-  // LocalNotificationAlarmScheduler({
-  //   FlutterLocalNotificationsPlugin? plugin,
-  //   this.idBase = activityIdBase,
-  //   DateTime Function()? clock,
-  // }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
-  //      _clock = clock ?? DateTime.now;
+  // Gene - Dec, 21, 2026: accept per-instance idSpaceSize so armed interval alerts can share intervalIdBase safely
   LocalNotificationAlarmScheduler({
     FlutterLocalNotificationsPlugin? plugin,
     this.idBase = activityIdBase,
+    this.slotSize = idSpaceSize,
     DateTime Function()? clock,
   }) : _plugin = plugin ?? _defaultPlugin,
        _clock = clock ?? DateTime.now;
@@ -232,8 +303,11 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   /// `MainNavigation`) and each numbers its alarms from zero — one shared
   /// block would let a brew's step alarm quietly replace a routine's.
   static const int idSpaceSize = 1000;
+  // Gene - Dec, 21, 2026: per-instance range inside idSpaceSize for multi-armed interval slots
+  final int slotSize;
   // Gene - Nov, 15, 2026: Bound queued OS notifications per session to 20 so 3 concurrent sessions (<= 60) stay below iOS's 64-notification per-app limit and Android's 500-alarm cap.
   static const int maxPendingPerSession = 20;
+  static const int maxPendingAndroid = 64;
 
   static final FlutterLocalNotificationsPlugin _defaultPlugin =
       FlutterLocalNotificationsPlugin();
@@ -302,9 +376,27 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       state.appInForeground = false;
       state.deferredAlarmsByBlock.clear();
       state.clockByBlock.clear();
+      state.unfiredAlarmCancelledOnResume.clear();
       state.permissionRequestInFlight = null;
       state.permissionGranted = false;
+      state.hasPromptedPermission = false;
     }
+  }
+
+  static bool get hasPromptedPermission =>
+      _pluginStates[_defaultPlugin]?.hasPromptedPermission ?? false;
+
+  // Gene - Dec, 21, 2026: let resumed session services know when an overdue or imminent alarm was cancelled before firing
+  static bool consumeUnfiredCancelledOnResume(
+    int idBase, {
+    FlutterLocalNotificationsPlugin? plugin,
+  }) {
+    final target = plugin ?? _defaultPlugin;
+    final state = _pluginStates[target];
+    if (state == null) {
+      return false;
+    }
+    return state.unfiredAlarmCancelledOnResume.remove(idBase) ?? false;
   }
 
   // Gene - Nov, 22, 2026: Track app foreground state so Android suppresses redundant OS notifications while active in foreground and flushes them to AlarmManager on background transition.
@@ -317,32 +409,65 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     state.appInForeground = inForeground;
   }
 
+  // Gene - Dec, 21, 2026: refresh timezone on resume, handle interval sub-slots, and flag near-due/overdue unfired alarms
   static Future<void> onAppForegrounded({
     FlutterLocalNotificationsPlugin? plugin,
   }) async {
     final target = plugin ?? _defaultPlugin;
     final state = _pluginStates[target] ??= _PluginScheduleState();
-    if (state.appInForeground) {
-      return;
-    }
+    final wasForeground = state.appInForeground;
     state.appInForeground = true;
-    if (defaultTargetPlatform != TargetPlatform.android) {
+    await configureLocalTimeZoneForBackground();
+    if (wasForeground) {
       return;
     }
-    for (final blockBase in const <int>[
-      activityIdBase,
-      brewIdBase,
-      intervalIdBase,
-    ]) {
+    final targets = <(int base, int size)>[
+      (activityIdBase, idSpaceSize),
+      (brewIdBase, idSpaceSize),
+    ];
+    final activeIntervalId = IntervalSessionService().active.value?.timer.id;
+    if (activeIntervalId != null) {
+      targets.add((
+        IntervalSessionService().slotBaseFor(activeIntervalId),
+        IntervalSessionService.slotSize,
+      ));
+    }
+    if (state.pendingByBlock.containsKey(intervalIdBase) ||
+        state.deferredAlarmsByBlock.containsKey(intervalIdBase)) {
+      targets.add((intervalIdBase, idSpaceSize));
+    }
+    for (final (blockBase, blockSize) in targets) {
       final blockScheduler = LocalNotificationAlarmScheduler(
         plugin: target,
         idBase: blockBase,
-        clock: state.clockByBlock[blockBase],
+        slotSize: blockSize,
+        clock: state.clockByBlock[blockBase] ?? state.clockByBlock[intervalIdBase],
       );
       await blockScheduler._serialize(() async {
         try {
           await blockScheduler._init();
-          await blockScheduler._cancelUnfiredPending();
+          final cancelledDue =
+              defaultTargetPlatform == TargetPlatform.android
+                  ? await blockScheduler._cancelUnfiredPending(
+                    trackDueCancellations: true,
+                    sweepNestedBlocks:
+                        blockBase == intervalIdBase &&
+                        blockSize == idSpaceSize &&
+                        activeIntervalId == null,
+                  )
+                  : await blockScheduler._cancelImminentPendingForIos(
+                    sweepNestedBlocks:
+                        blockBase == intervalIdBase &&
+                        blockSize == idSpaceSize &&
+                        activeIntervalId == null,
+                  );
+          if (cancelledDue) {
+            state.unfiredAlarmCancelledOnResume[blockBase] = true;
+            if (blockBase >= intervalIdBase &&
+                blockBase < intervalIdBase + idSpaceSize) {
+              state.unfiredAlarmCancelledOnResume[intervalIdBase] = true;
+            }
+          }
         } catch (_) {}
       });
     }
@@ -391,15 +516,22 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       if (android != null) {
         bool? enabled;
         bool? exact;
+        bool? fullScreen;
         try {
           enabled = await android.areNotificationsEnabled();
         } catch (_) {}
         try {
           exact = await android.canScheduleExactNotifications();
         } catch (_) {}
+        try {
+          fullScreen = await _platformChannel.invokeMethod<bool>(
+            'canUseFullScreenIntent',
+          );
+        } catch (_) {}
         return NotificationPermissionStatus(
           notificationsEnabled: enabled,
           exactAlarmsEnabled: exact,
+          fullScreenIntentEnabled: fullScreen,
         );
       }
       final ios =
@@ -416,12 +548,46 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           notificationsEnabled:
               perms == null
                   ? null
-                  : (perms.isEnabled || perms.isProvisionalEnabled),
+                  : (perms.isEnabled && perms.isAlertEnabled),
           exactAlarmsEnabled: null,
+          iosAlertsEnabled: perms?.isAlertEnabled,
+          iosSoundsEnabled: perms?.isSoundEnabled,
+          iosProvisionalOnly:
+              perms == null
+                  ? null
+                  : (!perms.isEnabled && perms.isProvisionalEnabled),
         );
       }
     } catch (_) {}
     return const NotificationPermissionStatus();
+  }
+
+  // Gene - Dec, 21, 2026: request Android exact alarm access without re-prompting notifications
+  static Future<void> requestExactAlarmsOnly({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    final target = plugin ?? _defaultPlugin;
+    try {
+      final android =
+          target
+              .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin
+              >();
+      if (android != null) {
+        await android.requestExactAlarmsPermission();
+      }
+    } catch (_) {}
+  }
+
+  static Future<bool> openFullScreenIntentSettings() async {
+    try {
+      final opened = await _platformChannel.invokeMethod<bool>(
+        'openFullScreenIntentSettings',
+      );
+      return opened ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<bool> requestPermissionsFromSettings({
@@ -493,6 +659,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //     // Without the copy iOS falls back to the default alert sound.
   //   }
   // }
+  // Gene - Dec, 21, 2026: skip loading bundled wav assets into RAM on iOS when Xcode already copied them
   Future<void> _installDarwinSounds() async {
     if (!Platform.isIOS && !Platform.isMacOS) {
       return;
@@ -515,6 +682,17 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         }
       }
       for (final fileName in _cueFileNames) {
+        if (Platform.isIOS) {
+          try {
+            final bundled = await _platformChannel.invokeMethod<bool>(
+              'hasBundledSound',
+              <String, String>{'fileName': fileName},
+            );
+            if (bundled == true) {
+              continue;
+            }
+          } catch (_) {}
+        }
         final target = File('${sounds.path}/$fileName');
         final data = await rootBundle.load('assets/sounds/$fileName');
         if (target.existsSync() && target.lengthSync() == data.lengthInBytes) {
@@ -662,6 +840,183 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //     }
   //   }
   // }
+  // Gene - Dec, 21, 2026: process Dismiss and Snooze 5m in a background isolate without launching the UI
+  static Future<void> handleBackgroundAction(
+    NotificationResponse response, {
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    final payload = response.payload;
+    final actionId = response.actionId;
+    if (payload == null || actionId == null) {
+      return;
+    }
+    if (actionId != snooze5mActionId && actionId != dismissActionId) {
+      return;
+    }
+    final p = plugin ?? _defaultPlugin;
+    final notificationId = response.id;
+    if (notificationId != null) {
+      try {
+        await p.cancel(id: notificationId);
+      } catch (_) {}
+    }
+
+    final parts = payload.split(':');
+    final entityId =
+        parts.length > 1 && parts[1].isNotEmpty
+            ? parts.sublist(1).join(':')
+            : null;
+    final db = DatabaseService();
+
+    if (actionId == dismissActionId) {
+      if (payload.startsWith('activity')) {
+        final scheduler = LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: activityIdBase,
+        );
+        await scheduler.cancelAll();
+        await db.clearActiveActivitySession();
+      } else if (payload.startsWith('interval')) {
+        final base =
+            entityId != null
+                ? IntervalSessionService().slotBaseFor(entityId)
+                : intervalIdBase;
+        final size =
+            entityId != null ? IntervalSessionService.slotSize : idSpaceSize;
+        final scheduler = LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: base,
+          slotSize: size,
+        );
+        await scheduler.cancelAll();
+        final active = await db.getActiveIntervalSession();
+        if (active == null ||
+            entityId == null ||
+            active['timerId'] == entityId) {
+          await db.clearActiveIntervalSession();
+        }
+        if (entityId != null) {
+          await db.setIntervalTimerArmedIfOpen(entityId, isActive: false);
+        }
+      } else if (payload.startsWith('brew')) {
+        final scheduler = LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: brewIdBase,
+        );
+        await scheduler.cancelAll();
+        await db.clearActiveBrewSession();
+      }
+      return;
+    }
+
+    // Snooze 5m in background isolate.
+    final now = DateTime.now();
+    const snoozeDuration = Duration(minutes: 5);
+    final snoozeAt = now.add(snoozeDuration);
+    if (payload.startsWith('activity')) {
+      TimerSequence? seq;
+      final data = await db.getActiveActivitySession();
+      if (data != null && data['sequenceJson'] is Map) {
+        seq = TimerSequence.fromJson(
+          Map<String, dynamic>.from(data['sequenceJson'] as Map),
+        );
+      }
+      if (seq == null && entityId != null) {
+        seq = await db.getActivitySequence(entityId);
+      }
+      if (seq == null) {
+        final lastJson = await db.getLastCompletedActivitySequence();
+        if (lastJson != null) {
+          seq = TimerSequence.fromJson(lastJson);
+        }
+      }
+      final title = seq?.name ?? 'Activity Timer';
+      final sound =
+          (seq != null && seq.timers.isNotEmpty)
+              ? (seq.timers.last.alarmSound ?? AppSettings().defaultAlarmSound)
+              : AppSettings().defaultAlarmSound;
+      final scheduler = LocalNotificationAlarmScheduler(
+        plugin: p,
+        idBase: activityIdBase,
+      );
+      await scheduler.schedule([
+        ScheduledAlarm(
+          id: 1,
+          at: snoozeAt,
+          title: title,
+          body: 'Snooze finished.',
+          sound: sound,
+          isCompletion: true,
+          payload: payload,
+        ),
+      ]);
+      if (seq != null) {
+        await db.saveActiveActivitySession({
+          'sequenceId': seq.id,
+          'sequenceJson': seq.toJson(),
+          'currentIndex': seq.timers.isEmpty ? 0 : seq.timers.length - 1,
+          'isPreparing': false,
+          'deadlineMs': snoozeAt.millisecondsSinceEpoch,
+          'remainingMs': snoozeDuration.inMilliseconds,
+          'isRunning': true,
+          'loopEnabled': seq.defaultLoopEnabled,
+          'loopCount': 0,
+          'activeStepDurationMs': snoozeDuration.inMilliseconds,
+          'prepDurationMs': 0,
+          'isMuted': false,
+          'lastUpdatedMs': now.millisecondsSinceEpoch,
+        });
+      }
+    } else if (payload.startsWith('interval')) {
+      IntervalTimer? timer;
+      final data = await db.getActiveIntervalSession();
+      if (data != null && data['timerJson'] is Map) {
+        timer = IntervalTimer.fromJson(
+          Map<String, dynamic>.from(data['timerJson'] as Map),
+        );
+      }
+      if (timer == null && entityId != null) {
+        timer = await db.getIntervalTimer(entityId);
+      }
+      final base =
+          entityId != null
+              ? IntervalSessionService().slotBaseFor(entityId)
+              : intervalIdBase;
+      final size =
+          entityId != null ? IntervalSessionService.slotSize : idSpaceSize;
+      final scheduler = LocalNotificationAlarmScheduler(
+        plugin: p,
+        idBase: base,
+        slotSize: size,
+      );
+      await scheduler.schedule([
+        ScheduledAlarm(
+          id: 0,
+          at: snoozeAt,
+          title: timer?.name ?? 'Interval Timer',
+          body: 'Snooze finished.',
+          sound: timer?.alarmSound ?? AppSettings().defaultAlarmSound,
+          isCompletion: true,
+          payload: payload,
+        ),
+      ]);
+      if (timer != null) {
+        await db.saveActiveIntervalSession({
+          'timerId': timer.id,
+          'timerJson': timer.toJson(),
+          'startedAtMs': now.millisecondsSinceEpoch,
+          'isRunning': true,
+          'isCompleted': false,
+          'currentAlarmIndex': 0,
+          'allAlarmTimesMs': <int>[snoozeAt.millisecondsSinceEpoch],
+          'nextAlarmTimeMs': snoozeAt.millisecondsSinceEpoch,
+          'segmentStartTimeMs': now.millisecondsSinceEpoch,
+          'isMuted': false,
+        });
+      }
+    }
+  }
+
   static void onNotificationTapped(NotificationResponse response) {
     unawaited(
       handlePayload(
@@ -672,6 +1027,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     );
   }
 
+  // Gene - Dec, 21, 2026: open or keep the matching run screen on notification tap instead of popping to MainNavigation
   static Future<void> handlePayload(
     String? payload, {
     String? actionId,
@@ -688,10 +1044,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
 
     if (actionId == snooze5mActionId) {
       if (notificationId != null) {
-        // Gene - Nov, 23, 2026: Await p.cancel inside try/catch so async platform errors cannot escape handlePayload.
-        // try {
-        //   unawaited(p.cancel(id: notificationId));
-        // } catch (_) {}
         try {
           await p.cancel(id: notificationId);
         } catch (_) {}
@@ -702,7 +1054,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           sequenceId: entityId,
         );
         if (active != null) {
-          _surfaceMainNavigationWithFloater();
+          _openRunScreen(Routes.timer, active.sequence, active.sequence.id);
         }
         return;
       } else if (payload.startsWith('interval')) {
@@ -711,7 +1063,11 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           timerId: entityId,
         );
         if (active != null) {
-          _surfaceMainNavigationWithFloater();
+          _openRunScreen(
+            Routes.intervalTimer,
+            active.timer,
+            active.timer.id,
+          );
         }
         return;
       }
@@ -719,10 +1075,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
 
     if (actionId == dismissActionId) {
       if (notificationId != null) {
-        // Gene - Nov, 23, 2026: Await p.cancel inside try/catch so async platform errors cannot escape handlePayload.
-        // try {
-        //   unawaited(p.cancel(id: notificationId));
-        // } catch (_) {}
         try {
           await p.cancel(id: notificationId);
         } catch (_) {}
@@ -740,27 +1092,91 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     }
 
     if (payload.startsWith('activity')) {
-      final active = await ActivitySessionService().syncOrRestore();
-      if (active != null && !active.isCompleted.value) {
-        _surfaceMainNavigationWithFloater();
+      final active = await ActivitySessionService().syncOrRestore(
+        keepCompletedForNavigation: true,
+      );
+      if (active != null) {
+        _openRunScreen(Routes.timer, active.sequence, active.sequence.id);
+        return;
+      }
+      final fallback =
+          await ActivitySessionService().resolveSequenceForNavigation(
+            sequenceId: entityId,
+          );
+      if (fallback != null) {
+        _openRunScreen(Routes.timer, fallback, fallback.id);
       }
     } else if (payload.startsWith('interval')) {
-      final active = await IntervalSessionService().syncOrRestore();
-      if (active != null && !active.isCompleted.value) {
-        _surfaceMainNavigationWithFloater();
+      if (entityId != null) {
+        final current = IntervalSessionService().active.value;
+        if (current != null && current.timer.id == entityId) {
+          current.syncWithClock();
+          _openRunScreen(Routes.intervalTimer, current.timer, current.timer.id);
+          return;
+        }
+        final stored = await DatabaseService().getIntervalTimer(entityId);
+        if (stored != null) {
+          _openRunScreen(Routes.intervalTimer, stored, stored.id);
+          return;
+        }
+      }
+      final active = await IntervalSessionService().syncOrRestore(
+        keepCompletedForNavigation: true,
+      );
+      if (active != null) {
+        _openRunScreen(Routes.intervalTimer, active.timer, active.timer.id);
       }
     } else if (payload.startsWith('brew')) {
-      final active = await BrewSessionService().syncOrRestore();
-      if (active != null && !active.isFinished.value) {
-        _surfaceMainNavigationWithFloater();
+      final active = await BrewSessionService().syncOrRestore(
+        keepCompletedForNavigation: true,
+      );
+      if (active != null) {
+        _openRunScreen(Routes.brew, active.recipe, active.recipe.id);
+        return;
+      }
+      if (entityId != null) {
+        final recipe = await DatabaseService().getBrewRecipe(entityId);
+        if (recipe != null) {
+          _openRunScreen(Routes.brew, recipe, recipe.id);
+        }
       }
     }
   }
 
-  static void _surfaceMainNavigationWithFloater() {
+  // Gene - Dec, 21, 2026: use GoRouter.maybeOf so tests using AppPages.createRouter() route properly
+  static void _openRunScreen(String route, Object extra, String entityId) {
     final nav = UiMessenger().navigatorKey.currentState;
-    if (nav != null && nav.canPop()) {
-      nav.popUntil((route) => route.isFirst);
+    if (nav == null) {
+      return;
+    }
+    final router = GoRouter.maybeOf(nav.context) ?? AppPages.router;
+    try {
+      final config = router.routerDelegate.currentConfiguration;
+      if (config.matches.isNotEmpty) {
+        final currentLocation = config.matches.last.matchedLocation;
+        final currentExtra = config.extra;
+        String? currentId;
+        if (currentExtra is TimerSequence) {
+          currentId = currentExtra.id;
+        } else if (currentExtra is IntervalTimer) {
+          currentId = currentExtra.id;
+        } else if (currentExtra is BrewRecipe) {
+          currentId = currentExtra.id;
+        }
+        if (currentLocation == route && currentId == entityId) {
+          return;
+        }
+        if (currentLocation == Routes.timer ||
+            currentLocation == Routes.intervalTimer ||
+            currentLocation == Routes.brew) {
+          if (nav.canPop()) {
+            nav.popUntil((r) => r.isFirst);
+          }
+        }
+      }
+      unawaited(router.push<dynamic>(route, extra: extra));
+    } catch (_) {
+      unawaited(router.push<dynamic>(route, extra: extra));
     }
   }
 
@@ -965,6 +1381,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //   await _installDarwinSounds();
   //   _initialized = true;
   // }
+  // Gene - Dec, 21, 2026: run Snooze/Dismiss actions in background without foregrounding iOS app, and register background isolate handler
   Future<void> _init() async {
     if (_initialized) {
       return;
@@ -984,19 +1401,12 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
             DarwinNotificationCategory(
               alarmCategoryId,
               actions: <DarwinNotificationAction>[
-                DarwinNotificationAction.plain(
-                  snooze5mActionId,
-                  'Snooze 5m',
-                  options: <DarwinNotificationActionOption>{
-                    DarwinNotificationActionOption.foreground,
-                  },
-                ),
+                DarwinNotificationAction.plain(snooze5mActionId, 'Snooze 5m'),
                 DarwinNotificationAction.plain(
                   dismissActionId,
                   'Dismiss',
                   options: <DarwinNotificationActionOption>{
                     DarwinNotificationActionOption.destructive,
-                    DarwinNotificationActionOption.foreground,
                   },
                 ),
               ],
@@ -1009,7 +1419,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
                   'Dismiss',
                   options: <DarwinNotificationActionOption>{
                     DarwinNotificationActionOption.destructive,
-                    DarwinNotificationActionOption.foreground,
                   },
                 ),
               ],
@@ -1018,20 +1427,46 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         ),
       ),
       onDidReceiveNotificationResponse: onNotificationTapped,
+      onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
     );
-    await _cleanupLegacyAndroidChannels();
-    await _createAndroidChannels();
+    final isProdPlugin = identical(_plugin, _defaultPlugin);
+    final shouldMigrateChannels =
+        !isProdPlugin || !(await DatabaseService().isAndroidChannelsV3Ready());
+    if (shouldMigrateChannels) {
+      await _cleanupLegacyAndroidChannels();
+      await _createAndroidChannels();
+      if (isProdPlugin && defaultTargetPlatform == TargetPlatform.android) {
+        await DatabaseService().setAndroidChannelsV3Ready();
+      }
+    }
     await _installDarwinSounds();
     _initialized = true;
   }
 
-  Future<void> _configureLocalTimeZone() async {
+  static Future<void> configureLocalTimeZoneForBackground() =>
+      _configureLocalTimeZoneStatic();
+
+  Future<void> _configureLocalTimeZone() => _configureLocalTimeZoneStatic();
+
+  // Gene - Dec, 21, 2026: match by UTC offset when Android returns a non-IANA id like GMT+08:00
+  static Future<void> _configureLocalTimeZoneStatic() async {
     try {
       final tzName = await _platformChannel.invokeMethod<String>(
         'getLocalTimezone',
       );
       if (tzName != null && tzName.isNotEmpty) {
-        tz.setLocalLocation(tz.getLocation(tzName));
+        try {
+          tz.setLocalLocation(tz.getLocation(tzName));
+          return;
+        } catch (_) {}
+      }
+      // Gene - Dec, 21, 2026: compare Duration offsets directly
+      final offset = DateTime.now().timeZoneOffset;
+      for (final location in tz.timeZoneDatabase.locations.values) {
+        if (location.currentTimeZone.offset == offset) {
+          tz.setLocalLocation(location);
+          return;
+        }
       }
     } catch (_) {
       // Falls back safely to timezone database default in unit tests or unsupported hosts.
@@ -1272,6 +1707,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         if (alreadyEnabled == null && _state.permissionGranted) {
           return true;
         }
+        _state.hasPromptedPermission = true;
         final granted = await android.requestNotificationsPermission() ?? false;
         _state.permissionGranted = granted;
         return granted;
@@ -1294,6 +1730,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         if (existing == null && _state.permissionGranted) {
           return true;
         }
+        _state.hasPromptedPermission = true;
         final granted =
             await ios.requestPermissions(alert: true, sound: true) ?? false;
         _state.permissionGranted = granted;
@@ -1430,15 +1867,28 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     }
   });
 
+  // Gene - Dec, 21, 2026: honor per-slot bounds, repeating triggers, Android alarm cap, and keep completion alarm if truncated
   Future<void> _scheduleAlarmsLocked(List<ScheduledAlarm> alarms) async {
     final now = _clock();
     final eligible = <ScheduledAlarm>[
       for (final alarm in alarms)
-        if (alarm.at.isAfter(now) && alarm.id >= 0 && alarm.id < idSpaceSize)
+        if ((alarm.matchDateTimeComponents != null || alarm.at.isAfter(now)) &&
+            alarm.id >= 0 &&
+            alarm.id < slotSize)
           alarm,
     ];
     eligible.sort((a, b) => a.at.compareTo(b.at));
-    final window = eligible.take(maxPendingPerSession).toList();
+    final cap =
+        defaultTargetPlatform == TargetPlatform.android
+            ? maxPendingAndroid
+            : maxPendingPerSession;
+    final window = eligible.take(cap).toList();
+    if (eligible.length > cap &&
+        eligible.last.isCompletion &&
+        window.isNotEmpty &&
+        !window.contains(eligible.last)) {
+      window[window.length - 1] = eligible.last;
+    }
 
     var scheduleMode = await _resolveAndroidScheduleMode();
     final scheduledIds = <int>{};
@@ -1450,7 +1900,10 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           alarm.payload ??
           (idBase == activityIdBase
               ? 'activity'
-              : (idBase == intervalIdBase ? 'interval' : 'brew'));
+              : (idBase >= intervalIdBase &&
+                      idBase < intervalIdBase + idSpaceSize
+                  ? 'interval'
+                  : 'brew'));
       final details = _detailsFor(alarm);
 
       try {
@@ -1461,6 +1914,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           scheduledDate: tz.TZDateTime.from(fireAt, tz.local),
           notificationDetails: details,
           androidScheduleMode: scheduleMode,
+          matchDateTimeComponents: alarm.matchDateTimeComponents,
           payload: payload,
         );
         scheduledIds.add(notificationId);
@@ -1476,6 +1930,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
               scheduledDate: tz.TZDateTime.from(fireAt, tz.local),
               notificationDetails: details,
               androidScheduleMode: scheduleMode,
+              matchDateTimeComponents: alarm.matchDateTimeComponents,
               payload: payload,
             );
             scheduledIds.add(notificationId);
@@ -1696,6 +2151,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //     ),
   //   );
   // }
+  // Gene - Dec, 21, 2026: honor per-session mute, limit fullScreenIntent to audible completion alarms, and keep actions in background
   NotificationDetails _detailsFor(ScheduledAlarm alarm) {
     final fileName =
         alarm.isCompletion
@@ -1704,7 +2160,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     final isBrew =
         idBase == brewIdBase || (alarm.payload?.startsWith('brew') ?? false);
     final settings = AppSettings();
-    final soundEnabled = settings.soundEnabled;
+    final soundEnabled = settings.soundEnabled && !alarm.muted;
     final vibrationEnabled = settings.vibrationEnabled;
     final silent = !soundEnabled && !vibrationEnabled;
 
@@ -1735,9 +2191,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         silent: silent,
         channelAction: AndroidNotificationChannelAction.createIfNotExists,
         visibility: NotificationVisibility.public,
-        // An alarm should read as an alarm on the lock screen.
-        category: AndroidNotificationCategory.alarm,
-        fullScreenIntent: true,
+        category: silent ? null : AndroidNotificationCategory.alarm,
+        fullScreenIntent: alarm.isCompletion && !silent,
         audioAttributesUsage: AudioAttributesUsage.alarm,
         sound:
             soundEnabled && fileName != null
@@ -1749,13 +2204,13 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
               snooze5mActionId,
               'Snooze 5m',
               cancelNotification: true,
-              showsUserInterface: true,
+              showsUserInterface: false,
             ),
           const AndroidNotificationAction(
             dismissActionId,
             'Dismiss',
             cancelNotification: true,
-            showsUserInterface: true,
+            showsUserInterface: false,
           ),
         ],
       ),
@@ -1811,33 +2266,101 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //   }
   //   _pending.clear();
   // }
-  Future<void> _cancelUnfiredPending({Set<int> keepIds = const <int>{}}) async {
+  // Gene - Dec, 21, 2026: support nested slot sweeping and report when overdue or imminent unfired alarms are cancelled
+  Future<bool> _cancelUnfiredPending({
+    Set<int> keepIds = const <int>{},
+    bool trackDueCancellations = false,
+    bool sweepNestedBlocks = false,
+  }) async {
     final now = _clock();
-    // Notifications outlive the process, so a session killed mid-run
-    // leaves alarms this in-memory map knows nothing about. Sweep all
-    // unfired pending requests in the owned block not in [keepIds], plus any
-    // in-memory IDs whose scheduled fire time is still in the future and not
-    // in [keepIds]. Do NOT cancel IDs whose fire time has already arrived,
-    // because _plugin.cancel(id) also dismisses delivered notifications and
-    // cuts off their sound mid-playback.
-    final ids = <int>{
-      for (final entry in _pending.entries)
-        if (entry.value.isAfter(now) && !keepIds.contains(entry.key)) entry.key,
-    };
+    final dueCutoff = now.add(const Duration(seconds: 2));
+    final upperBound = idBase + slotSize;
+    final pendingMaps = <Map<int, DateTime>>[
+      _pending,
+      if (sweepNestedBlocks)
+        for (final entry in _state.pendingByBlock.entries)
+          if (entry.key != idBase &&
+              entry.key >= idBase &&
+              entry.key < upperBound)
+            entry.value,
+    ];
+    final ids = <int>{};
+    final trackedFireTimes = <int, DateTime>{};
+    for (final map in pendingMaps) {
+      for (final entry in map.entries) {
+        trackedFireTimes[entry.key] = entry.value;
+        if (entry.value.isAfter(now) && !keepIds.contains(entry.key)) {
+          ids.add(entry.key);
+        }
+      }
+    }
+    var cancelledDue = false;
     for (final request in await _plugin.pendingNotificationRequests()) {
       if (request.id >= idBase &&
-          request.id < idBase + idSpaceSize &&
+          request.id < upperBound &&
           !keepIds.contains(request.id)) {
         ids.add(request.id);
+        final tracked = trackedFireTimes[request.id];
+        if (trackDueCancellations &&
+            tracked != null &&
+            !tracked.isAfter(dueCutoff)) {
+          cancelledDue = true;
+        }
       }
     }
     for (final id in ids) {
+      if (trackDueCancellations) {
+        final tracked = trackedFireTimes[id];
+        if (tracked != null && !tracked.isAfter(dueCutoff)) {
+          cancelledDue = true;
+        }
+      }
       await _plugin.cancel(id: id);
-      _pending.remove(id);
+      for (final map in pendingMaps) {
+        map.remove(id);
+      }
     }
-    _pending.removeWhere(
-      (id, fireAt) => !keepIds.contains(id) && !fireAt.isAfter(now),
-    );
+    for (final map in pendingMaps) {
+      map.removeWhere(
+        (id, fireAt) => !keepIds.contains(id) && !fireAt.isAfter(now),
+      );
+    }
+    return cancelledDue;
+  }
+
+  Future<bool> _cancelImminentPendingForIos({
+    bool sweepNestedBlocks = false,
+  }) async {
+    final now = _clock();
+    final dueCutoff = now.add(const Duration(seconds: 2));
+    final upperBound = idBase + slotSize;
+    final pendingMaps = <Map<int, DateTime>>[
+      _pending,
+      if (sweepNestedBlocks)
+        for (final entry in _state.pendingByBlock.entries)
+          if (entry.key != idBase &&
+              entry.key >= idBase &&
+              entry.key < upperBound)
+            entry.value,
+    ];
+    final trackedFireTimes = <int, DateTime>{};
+    for (final map in pendingMaps) {
+      trackedFireTimes.addAll(map);
+    }
+    var cancelledDue = false;
+    for (final request in await _plugin.pendingNotificationRequests()) {
+      if (request.id >= idBase && request.id < upperBound) {
+        final tracked = trackedFireTimes[request.id];
+        if (tracked != null && !tracked.isAfter(dueCutoff)) {
+          await _plugin.cancel(id: request.id);
+          for (final map in pendingMaps) {
+            map.remove(request.id);
+          }
+          cancelledDue = true;
+        }
+      }
+    }
+    return cancelledDue;
   }
 }
 

@@ -119,6 +119,8 @@ class ActivityRunController {
   final isCompleted = signal(false);
   final loopEnabled = signal(false);
   final loopCount = signal(0);
+  // Gene - Dec, 21, 2026: per-session mute toggle and close guard for async permission checks
+  final isMuted = signal(false);
 
   /// Milliseconds left in the current step. Driven by the ticker so the
   /// screen can observe it without rebuilding on anything else.
@@ -132,6 +134,10 @@ class ActivityRunController {
   int _lastHapticSecond = -1;
   // Gene - Nov, 8, 2026: Track whether the 50% halfway cue has fired for the current step.
   bool _halfwayCuePlayed = false;
+  bool _isClosed = false;
+
+  int get _cycleMs =>
+      timers.fold<int>(0, (sum, t) => sum + t.durationInSeconds * 1000);
 
   ActivityTimer get currentTimer => timers[currentIndex.value];
 
@@ -263,6 +269,7 @@ class ActivityRunController {
       'loopCount': loopCount.value,
       'activeStepDurationMs': _activeStepDurationMs,
       'prepDurationMs': _prepDurationMs,
+      'isMuted': isMuted.value,
       'lastUpdatedMs': _now().millisecondsSinceEpoch,
     };
     try {
@@ -283,9 +290,10 @@ class ActivityRunController {
     _ticker = null;
   }
 
-  void syncWithClock() {
+  // Gene - Dec, 21, 2026: allow playing a missed cue when resume cancelled an unfired OS alarm
+  void syncWithClock({bool playCueOnCatchUp = false}) {
     if (isRunning.value && !isCompleted.value) {
-      _tick(playCue: false);
+      _tick(playCue: playCueOnCatchUp);
       if (isRunning.value && !isCompleted.value && _ticker == null) {
         _ticker = Timer.periodic(tickInterval, (_) => _tick());
       }
@@ -387,15 +395,15 @@ class ActivityRunController {
   //   }
   //   unawaited(_persistSession());
   // }
+  // Gene - Dec, 21, 2026: clamp negative -15s adjustments to 1s and reset cue flags when stretched back
   void addSeconds(int deltaSeconds) {
     final deltaMs = deltaSeconds * 1000;
     final deadline = _deadline;
     if (isRunning.value && deadline != null) {
+      final minDeadline = _now().add(const Duration(seconds: 1));
       final extended = deadline.add(Duration(milliseconds: deltaMs));
-      if (extended.isAfter(_now().add(const Duration(seconds: 1)))) {
-        _deadline = extended;
-      }
-      remainingMs.value = math.max(0, remainingMsNow);
+      _deadline = extended.isAfter(minDeadline) ? extended : minDeadline;
+      remainingMs.value = math.max(1000, remainingMsNow);
       unawaited(_syncBackgroundAlarms());
     } else {
       remainingMs.value = math.max(1000, remainingMs.value + deltaMs);
@@ -407,6 +415,12 @@ class ActivityRunController {
         _activeStepDurationMs,
         remainingMs.value,
       );
+    }
+    if (remainingMs.value > 3000) {
+      _lastHapticSecond = -1;
+    }
+    if (!isPreparing.value && remainingMs.value > currentDurationMs / 2) {
+      _halfwayCuePlayed = false;
     }
     unawaited(_persistSession());
   }
@@ -473,8 +487,8 @@ class ActivityRunController {
         // also covers a catch-up that crosses several boundaries at once.
         final endsSession =
             currentIndex.value == timers.length - 1 &&
-            !(loopEnabled.value && sequence.totalDuration > 0);
-        if (!endsSession && playCue) {
+            !(loopEnabled.value && _cycleMs > 0);
+        if (!endsSession && playCue && !isMuted.value) {
           unawaited(
             _cuePlayer.playAlarm(
               currentTimer.alarmSound ?? AppSettings().defaultAlarmSound,
@@ -488,20 +502,12 @@ class ActivityRunController {
 
     remainingMs.value = remaining;
 
-    // Gene - Nov, 8, 2026: Trigger 50% halfway warning cue (for steps >= 10s) and 3-2-1 countdown audio ticks when enabled in AppSettings.
-    // final secondsLeft = (remaining / 1000).ceil();
-    // if (secondsLeft <= 3 && secondsLeft != _lastHapticSecond) {
-    //   _lastHapticSecond = secondsLeft;
-    //   if (AppSettings().vibrationEnabled) {
-    //     unawaited(HapticFeedback.selectionClick());
-    //   }
-    // }
     if (!isPreparing.value &&
         !_halfwayCuePlayed &&
         currentDurationMs >= 10000 &&
         remaining <= currentDurationMs ~/ 2) {
       _halfwayCuePlayed = true;
-      if (playCue && AppSettings().halfwayWarningEnabled) {
+      if (playCue && !isMuted.value && AppSettings().halfwayWarningEnabled) {
         unawaited(_cuePlayer.playHalfwayWarning());
       }
     }
@@ -512,7 +518,7 @@ class ActivityRunController {
       if (AppSettings().vibrationEnabled) {
         unawaited(HapticFeedback.selectionClick());
       }
-      if (playCue && AppSettings().countdownBeepsEnabled) {
+      if (playCue && !isMuted.value && AppSettings().countdownBeepsEnabled) {
         unawaited(_cuePlayer.playCountdownTick());
       }
     }
@@ -634,12 +640,12 @@ class ActivityRunController {
     _halfwayCuePlayed = false;
     final d0 = currentDurationMs;
     if (overshootMs <= 0) {
-      if (playCue) {
+      if (playCue && !isMuted.value) {
         unawaited(_cuePlayer.playStart());
       }
       remainingMs.value = d0;
     } else if (overshootMs < d0) {
-      if (playCue) {
+      if (playCue && !isMuted.value) {
         unawaited(_cuePlayer.playStart());
       }
       remainingMs.value = d0 - overshootMs;
@@ -736,7 +742,8 @@ class ActivityRunController {
     var loops = loopCount.value;
     _activeStepDurationMs = 0;
 
-    final cycleMs = sequence.totalDuration * 1000;
+    // Gene - Dec, 21, 2026: compute loop length from live timers list instead of stale sequence.totalDuration
+    final cycleMs = _cycleMs;
     while (true) {
       if (index < timers.length - 1) {
         index++;
@@ -959,7 +966,7 @@ class ActivityRunController {
   void _complete({bool playCue = true}) {
     _ticker?.cancel();
     _ticker = null;
-    if (playCue) {
+    if (playCue && !isMuted.value) {
       unawaited(_cuePlayer.playCompletion());
     }
     isRunning.value = false;
@@ -1026,18 +1033,28 @@ class ActivityRunController {
 
   /// Re-arms a completed timer (or extends a running timer) by [duration]
   /// and schedules the background OS notification for the snoozed deadline.
+  // Gene - Dec, 21, 2026: keep current step index when snoozing mid-routine
   void snooze(Duration duration) {
     final durationMs = math.max(1000, duration.inMilliseconds);
+    final wasCompleted = isCompleted.value;
     _ticker?.cancel();
     _ticker = null;
     isPreparing.value = false;
     isCompleted.value = false;
-    currentIndex.value = timers.length - 1;
+    if (wasCompleted) {
+      currentIndex.value = timers.length - 1;
+    }
     _activeStepDurationMs = durationMs;
     remainingMs.value = durationMs;
     _lastHapticSecond = -1;
     _halfwayCuePlayed = true;
     start();
+  }
+
+  void toggleMute() {
+    isMuted.value = !isMuted.value;
+    unawaited(_syncBackgroundAlarms());
+    unawaited(_persistSession());
   }
 
   /// The loop toggle is the routine's saved preference, not just a switch
@@ -1068,11 +1085,32 @@ class ActivityRunController {
   /// Re-reads the routine's saved preference. The session service calls this
   /// when a screen reopens an existing session, so the loop icon shows what
   /// the routine actually says.
-  void refreshFromSequence() {
-    loopEnabled.value = sequence.defaultLoopEnabled;
+  // Gene - Dec, 21, 2026: sync loop and edited steps into live session and avoid saving quick timers to routines
+  void refreshFromSequence({TimerSequence? updated}) {
+    final source = updated ?? sequence;
+    sequence.defaultLoopEnabled = source.defaultLoopEnabled;
+    sequence.preparationSeconds = source.preparationSeconds;
+    sequence.name = source.name;
+    if (source.timers.isNotEmpty) {
+      timers
+        ..clear()
+        ..addAll(source.timers);
+      if (currentIndex.value >= timers.length) {
+        currentIndex.value = timers.length - 1;
+      }
+      if (!isRunning.value && !isCompleted.value && !isPreparing.value) {
+        remainingMs.value = currentDurationMs;
+      }
+    }
+    loopEnabled.value = source.defaultLoopEnabled;
+    unawaited(_syncBackgroundAlarms());
+    unawaited(_persistSession());
   }
 
   Future<void> _persistLoop() async {
+    if (sequence.id.startsWith('quick-')) {
+      return;
+    }
     try {
       await _saveSequence(sequence);
     } catch (e) {
@@ -1086,12 +1124,17 @@ class ActivityRunController {
     }
   }
 
+  // Gene - Dec, 21, 2026: re-check state after awaiting ensurePermission so closed/paused sessions don't leave orphan alarms
   Future<void> _syncBackgroundAlarms() async {
-    if (!isRunning.value || isCompleted.value) {
+    if (_isClosed || !isRunning.value || isCompleted.value) {
       await _scheduler.cancelAll();
       return;
     }
     await _scheduler.ensurePermission();
+    if (_isClosed || !isRunning.value || isCompleted.value) {
+      await _scheduler.cancelAll();
+      return;
+    }
     await _scheduler.schedule(pendingAlarms());
   }
 
@@ -1318,13 +1361,9 @@ class ActivityRunController {
           body: 'Get ready — starting ${timers.first.name}.',
           sound: _soundFor(0),
           payload: 'activity:${sequence.id}',
+          muted: isMuted.value,
         ),
       );
-      // Keep going past the countdown. The OS is the only thing running once
-      // the phone is pocketed — Dart timers are suspended, so
-      // _finishPreparation() never fires to hand over the rest. Stopping at
-      // the prep alarm left a routine started and immediately pocketed
-      // ringing exactly once and then silent for the whole session.
       for (var i = 0; i < timers.length && alarms.length < maxPending; i++) {
         offsetMs += timers[i].durationInSeconds * 1000;
         alarms.add(
@@ -1336,6 +1375,7 @@ class ActivityRunController {
             sound: _soundFor(i),
             isCompletion: _endsSessionAt(i),
             payload: 'activity:${sequence.id}',
+            muted: isMuted.value,
           ),
         );
       }
@@ -1349,6 +1389,7 @@ class ActivityRunController {
           sound: _soundFor(currentIndex.value),
           isCompletion: _endsSessionAt(currentIndex.value),
           payload: 'activity:${sequence.id}',
+          muted: isMuted.value,
         ),
       );
       for (
@@ -1366,12 +1407,13 @@ class ActivityRunController {
             sound: _soundFor(i),
             isCompletion: _endsSessionAt(i),
             payload: 'activity:${sequence.id}',
+            muted: isMuted.value,
           ),
         );
       }
     }
 
-    if (loopEnabled.value && sequence.totalDuration > 0) {
+    if (loopEnabled.value && _cycleMs > 0) {
       var loopOffset = 1;
       while (alarms.length < maxPending) {
         for (var i = 0; i < timers.length && alarms.length < maxPending; i++) {
@@ -1385,6 +1427,7 @@ class ActivityRunController {
               sound: _soundFor(i),
               isCompletion: _endsSessionAt(i),
               payload: 'activity:${sequence.id}',
+              muted: isMuted.value,
             ),
           );
         }
@@ -1418,6 +1461,7 @@ class ActivityRunController {
 
   void _logSessionCompletion() {
     try {
+      // Gene - Dec, 21, 2026: guard async history failures so completion never leaks unhandled errors
       unawaited(
         _logHistory(
           SessionHistory(
@@ -1429,7 +1473,7 @@ class ActivityRunController {
             sessionType: 'activity',
             category: sequence.category,
           ),
-        ),
+        ).catchError((_) {}),
       );
     } catch (_) {
       // History is a nicety; a logging failure must not kill the session.
@@ -1452,6 +1496,7 @@ class ActivityRunController {
   //   unawaited(WakelockPlus.disable());
   // }
   void onClose() {
+    _isClosed = true;
     _ticker?.cancel();
     isRunning.value = false;
     unawaited(_cuePlayer.dispose());
@@ -1469,9 +1514,11 @@ class ActivityRunController {
     required int savedLoopCount,
     int? savedActiveStepDurationMs,
     int? savedPrepDurationMs,
+    bool savedIsMuted = false,
   }) {
     loopEnabled.value = savedLoopEnabled;
     loopCount.value = savedLoopCount;
+    isMuted.value = savedIsMuted;
     _prepDurationMs = math.max(
       sequence.preparationSeconds * 1000,
       savedPrepDurationMs ?? 0,

@@ -112,25 +112,35 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
         //   pickedTime.hour,
         //   pickedTime.minute,
         // );
-        _endTime = DateTime(
+        // Gene - Dec, 21, 2026: allow overnight windows instead of snapping end time forward 1 hour
+        // _endTime = DateTime(
+        //   _startTime.year,
+        //   _startTime.month,
+        //   _startTime.day,
+        //   pickedTime.hour,
+        //   pickedTime.minute,
+        // );
+        // if (_endTime.isBefore(_startTime)) {
+        //   _endTime = _startTime.add(const Duration(hours: 1));
+        //   ScaffoldMessenger.of(context).showSnackBar(
+        //     const SnackBar(
+        //       content: Text(
+        //         'End time must be after start time. Adjusted automatically.',
+        //       ),
+        //     ),
+        //   );
+        // }
+        final sameDayEnd = DateTime(
           _startTime.year,
           _startTime.month,
           _startTime.day,
           pickedTime.hour,
           pickedTime.minute,
         );
-
-        // If end time is before start time, adjust it
-        if (_endTime.isBefore(_startTime)) {
-          _endTime = _startTime.add(const Duration(hours: 1));
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'End time must be after start time. Adjusted automatically.',
-              ),
-            ),
-          );
-        }
+        _endTime =
+            sameDayEnd.isBefore(_startTime)
+                ? sameDayEnd.add(const Duration(days: 1))
+                : sameDayEnd;
       });
     }
   }
@@ -560,7 +570,11 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                             ),
                           ),
                           subtitle: Text(
-                            timeFormat.format(_endTime),
+                            _endTime.day != _startTime.day ||
+                                    _endTime.month != _startTime.month ||
+                                    _endTime.year != _startTime.year
+                                ? '${timeFormat.format(_endTime)} (+1 day)'
+                                : timeFormat.format(_endTime),
                             style: textTheme.bodySmall,
                           ),
                           trailing: Icon(

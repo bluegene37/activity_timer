@@ -2,6 +2,9 @@ import 'dart:async';
 // Gene - Nov, 16, 2026: Import dart:math for segment duration clamping in IntervalRunController.
 import 'dart:math' as math;
 
+// Gene - Dec, 21, 2026: import DateTimeComponents for recurring point-in-time OS alarms
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show DateTimeComponents;
 import 'package:signals/signals_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -56,11 +59,19 @@ class IntervalRunController {
   final currentAlarmIndex = signal(0);
   final isRunning = signal(true);
   final isCompleted = signal(false);
+  // Gene - Dec, 21, 2026: per-session mute toggle, close guard, snooze-only mode, and paused display clock
+  final isMuted = signal(false);
 
   /// Today's full alarm schedule, computed once per (re)initialization.
   List<DateTime> allAlarmTimes = const [];
 
   Timer? _ticker;
+  Timer? _clockTicker;
+  bool _isClosed = false;
+  bool _isSnoozeOnly = false;
+  bool _hasCustomSnooze = false;
+
+  bool get isRecurring => timer.activeDays.isNotEmpty;
 
   Duration get untilNextAlarm {
     final difference = nextAlarmTime.value.difference(currentTime.value);
@@ -102,9 +113,18 @@ class IntervalRunController {
         allAlarmTimes.map((t) => t.millisecondsSinceEpoch).toList(),
     'nextAlarmTimeMs': nextAlarmTime.value.millisecondsSinceEpoch,
     'segmentStartTimeMs': segmentStartTime.value.millisecondsSinceEpoch,
+    'isMuted': isMuted.value,
+    'isSnoozeOnly': _isSnoozeOnly,
+    'hasCustomSnooze': _hasCustomSnooze,
   };
 
-  void restoreFromSnapshot(Map<String, dynamic> data) {
+  void restoreFromSnapshot(
+    Map<String, dynamic> data, {
+    bool syncAlarms = true,
+  }) {
+    isMuted.value = data['isMuted'] as bool? ?? false;
+    _isSnoozeOnly = data['isSnoozeOnly'] as bool? ?? false;
+    _hasCustomSnooze = data['hasCustomSnooze'] as bool? ?? false;
     final rawAlarms = data['allAlarmTimesMs'];
     if (rawAlarms is List && rawAlarms.isNotEmpty) {
       allAlarmTimes =
@@ -133,15 +153,20 @@ class IntervalRunController {
       isCompleted.value = false;
       if (!wasRunning) {
         isRunning.value = false;
-        unawaited(_scheduler.cancelAll());
+        _startClockTicker();
+        if (syncAlarms) {
+          unawaited(_scheduler.cancelAll());
+        }
         unawaited(WakelockCoordinator.releaseIfIdle());
         return;
       }
       isRunning.value = true;
-      _tick(playCue: false);
+      _tick(playCue: false, syncAlarms: syncAlarms);
       if (!isCompleted.value) {
         _startTicker();
-        unawaited(_syncBackgroundAlarms());
+        if (syncAlarms) {
+          unawaited(_syncBackgroundAlarms());
+        }
       }
       return;
     }
@@ -156,63 +181,236 @@ class IntervalRunController {
 
   /// Hands every future alarm to the OS so a locked phone still rings, and
   /// withdraws them the moment the session stops being live.
+  // Gene - Dec, 21, 2026: re-check state after ensurePermission so closed/paused sessions don't leave orphan alarms
   Future<void> _syncBackgroundAlarms() async {
-    if (!isRunning.value || isCompleted.value) {
+    if (_isClosed || !isRunning.value || isCompleted.value) {
       await _scheduler.cancelAll();
       return;
     }
     await _scheduler.ensurePermission();
+    if (_isClosed || !isRunning.value || isCompleted.value) {
+      await _scheduler.cancelAll();
+      return;
+    }
     await _scheduler.schedule(pendingAlarms());
   }
 
-  /// The alarms still ahead of the current position, as the OS should see
-  /// them. Exposed for tests.
-  // Gene - Nov, 7, 2026: Preserved original pendingAlarms implementation without payload.
-  // List<ScheduledAlarm> pendingAlarms() {
-  //   final alarms = <ScheduledAlarm>[];
-  //   for (var i = currentAlarmIndex.value; i < allAlarmTimes.length; i++) {
-  //     final isLast = i == allAlarmTimes.length - 1;
-  //     alarms.add(
-  //       ScheduledAlarm(
-  //         id: i,
-  //         at: allAlarmTimes[i],
-  //         title: timer.name,
-  //         body:
-  //             isLast
-  //                 ? 'Final alarm — the schedule is complete.'
-  //                 : 'Alarm ${i + 1} of ${allAlarmTimes.length}',
-  //         sound: timer.alarmSound,
-  //         isCompletion: isLast,
-  //       ),
-  //     );
-  //   }
-  //   return alarms;
-  // }
+  // Gene - Dec, 21, 2026: pure schedule builder shared with background multi-armed alert syncing
+  static List<ScheduledAlarm> buildPendingAlarmsForTimer(
+    IntervalTimer timer,
+    DateTime now, {
+    int maxPending = LocalNotificationAlarmScheduler.maxPendingPerSession,
+    bool muted = false,
+  }) {
+    final alarms = <ScheduledAlarm>[];
+    final sortedDays = timer.activeDays.toSet().toList()..sort();
 
-  // Gene - Nov, 7, 2026: Added interval payload to ScheduledAlarm and syncWithClock() for background notification tap handling.
-  // Gene - Nov, 15, 2026: Bound pendingAlarms to maxPendingPerSession and wrap IDs within idSpaceSize so long/frequent interval schedules fit within OS notification quotas without dropping alarms.
-  // List<ScheduledAlarm> pendingAlarms() {
-  //   final alarms = <ScheduledAlarm>[];
-  //   for (var i = currentAlarmIndex.value; i < allAlarmTimes.length; i++) {
-  //     final isLast = i == allAlarmTimes.length - 1;
-  //     alarms.add(
-  //       ScheduledAlarm(
-  //         id: i,
-  //         at: allAlarmTimes[i],
-  //         title: timer.name,
-  //         body:
-  //             isLast
-  //                 ? 'Final alarm — the schedule is complete.'
-  //                 : 'Alarm ${i + 1} of ${allAlarmTimes.length}',
-  //         sound: timer.alarmSound,
-  //         isCompletion: isLast,
-  //         payload: 'interval:${timer.id}',
-  //       ),
-  //     );
-  //   }
-  //   return alarms;
-  // }
+    // Recurring point-in-time uses native OS repeating calendar triggers (1-7 slots forever).
+    if (timer.isPointInTime && sortedDays.isNotEmpty) {
+      if (sortedDays.length == 7) {
+        var next = DateTime(
+          now.year,
+          now.month,
+          now.day,
+          timer.startTime.hour,
+          timer.startTime.minute,
+          timer.startTime.second,
+        );
+        if (!next.isAfter(now)) {
+          next = next.add(const Duration(days: 1));
+        }
+        alarms.add(
+          ScheduledAlarm(
+            id: 0,
+            at: next,
+            title: timer.name,
+            body: 'Scheduled alert',
+            sound: timer.alarmSound,
+            isCompletion: false,
+            payload: 'interval:${timer.id}',
+            muted: muted,
+            matchDateTimeComponents: DateTimeComponents.time,
+          ),
+        );
+        return alarms;
+      }
+      for (final weekday in sortedDays) {
+        var next = DateTime(
+          now.year,
+          now.month,
+          now.day,
+          timer.startTime.hour,
+          timer.startTime.minute,
+          timer.startTime.second,
+        );
+        final diff = (weekday - next.weekday + 7) % 7;
+        next = next.add(Duration(days: diff));
+        if (!next.isAfter(now)) {
+          next = next.add(const Duration(days: 7));
+        }
+        alarms.add(
+          ScheduledAlarm(
+            id: weekday,
+            at: next,
+            title: timer.name,
+            body: 'Scheduled alert',
+            sound: timer.alarmSound,
+            isCompletion: false,
+            payload: 'interval:${timer.id}',
+            muted: muted,
+            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+          ),
+        );
+      }
+      return alarms;
+    }
+
+    final window = _computeNextWindow(timer, now);
+    final times = List<DateTime>.from(window.getAllAlarmTimes());
+    final futureTimes = <DateTime>[
+      for (final t in times)
+        if (t.isAfter(now)) t,
+    ];
+    if (sortedDays.isNotEmpty && !timer.isPointInTime) {
+      var cursorDay = DateTime(
+        window.startTime.year,
+        window.startTime.month,
+        window.startTime.day,
+      ).add(const Duration(days: 1));
+      for (var d = 0; d < 14 && futureTimes.length < maxPending; d++) {
+        if (timer.matchesWeekday(cursorDay.weekday)) {
+          final nextWindow = _windowOnDate(timer, cursorDay);
+          futureTimes.addAll(nextWindow.getAllAlarmTimes());
+        }
+        cursorDay = cursorDay.add(const Duration(days: 1));
+      }
+    }
+    final limit = math.min(futureTimes.length, maxPending);
+    for (var i = 0; i < limit; i++) {
+      final isLastOneTime =
+          sortedDays.isEmpty && i == futureTimes.length - 1;
+      alarms.add(
+        ScheduledAlarm(
+          id: i % LocalNotificationAlarmScheduler.idSpaceSize,
+          at: futureTimes[i],
+          title: timer.name,
+          body:
+              isLastOneTime
+                  ? 'Final alarm — the schedule is complete.'
+                  : 'Alarm ${i + 1} of ${futureTimes.length}',
+          sound: timer.alarmSound,
+          isCompletion: isLastOneTime,
+          payload: 'interval:${timer.id}',
+          muted: muted,
+        ),
+      );
+    }
+    return alarms;
+  }
+
+  static IntervalTimer _windowOnDate(IntervalTimer timer, DateTime date) {
+    final start = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      timer.startTime.hour,
+      timer.startTime.minute,
+      timer.startTime.second,
+    );
+    var end =
+        timer.isPointInTime
+            ? start
+            : DateTime(
+              date.year,
+              date.month,
+              date.day,
+              timer.endTime.hour,
+              timer.endTime.minute,
+              timer.endTime.second,
+            );
+    if (!timer.isPointInTime && end.isBefore(start)) {
+      end = end.add(const Duration(days: 1));
+    }
+    return IntervalTimer(
+      id: timer.id,
+      name: timer.name,
+      startTime: start,
+      endTime: end,
+      intervalValue: timer.intervalValue,
+      intervalType: timer.intervalType,
+      isPointInTime: timer.isPointInTime,
+      activeDays: timer.activeDays,
+      alarmSoundName: timer.alarmSoundName,
+    );
+  }
+
+  static IntervalTimer _computeNextWindow(IntervalTimer timer, DateTime now) {
+    // Check yesterday's overnight window first so 22:00-06:00 opened at 01:00 stays in tonight's run.
+    if (!timer.isPointInTime) {
+      final todayStartClock =
+          timer.startTime.hour * 3600 +
+          timer.startTime.minute * 60 +
+          timer.startTime.second;
+      final todayEndClock =
+          timer.endTime.hour * 3600 +
+          timer.endTime.minute * 60 +
+          timer.endTime.second;
+      if (todayEndClock < todayStartClock) {
+        final yesterday = now.subtract(const Duration(days: 1));
+        if (timer.matchesWeekday(yesterday.weekday)) {
+          final overnight = _windowOnDate(timer, yesterday);
+          if (!now.isAfter(overnight.endTime)) {
+            return overnight;
+          }
+        }
+      }
+    }
+
+    var candidate = _windowOnDate(timer, now);
+    if (now.isAfter(candidate.endTime)) {
+      candidate = _windowOnDate(timer, now.add(const Duration(days: 1)));
+    }
+    var daysChecked = 0;
+    while (daysChecked < 7 &&
+        !timer.matchesWeekday(candidate.startTime.weekday)) {
+      candidate = _windowOnDate(
+        timer,
+        candidate.startTime.add(const Duration(days: 1)),
+      );
+      daysChecked++;
+    }
+    return candidate;
+  }
+
+  // Gene - Dec, 21, 2026: support recurring OS triggers, future-day rollover alarms, and per-session mute
   List<ScheduledAlarm> pendingAlarms() {
+    if (_isSnoozeOnly) {
+      if (allAlarmTimes.isEmpty) {
+        return const <ScheduledAlarm>[];
+      }
+      return <ScheduledAlarm>[
+        ScheduledAlarm(
+          id: 0,
+          at: allAlarmTimes.last,
+          title: timer.name,
+          body: 'Snooze finished.',
+          sound: timer.alarmSound,
+          isCompletion: true,
+          payload: 'interval:${timer.id}',
+          muted: isMuted.value,
+        ),
+      ];
+    }
+
+    if (timer.isPointInTime && isRecurring && !_hasCustomSnooze) {
+      return buildPendingAlarmsForTimer(
+        timer,
+        _now(),
+        maxPending: LocalNotificationAlarmScheduler.maxPendingPerSession,
+        muted: isMuted.value,
+      );
+    }
+
     final alarms = <ScheduledAlarm>[];
     for (
       var i = currentAlarmIndex.value;
@@ -220,7 +418,7 @@ class IntervalRunController {
           alarms.length < LocalNotificationAlarmScheduler.maxPendingPerSession;
       i++
     ) {
-      final isLast = i == allAlarmTimes.length - 1;
+      final isLast = !isRecurring && i == allAlarmTimes.length - 1;
       alarms.add(
         ScheduledAlarm(
           id: i % LocalNotificationAlarmScheduler.idSpaceSize,
@@ -233,28 +431,70 @@ class IntervalRunController {
           sound: timer.alarmSound,
           isCompletion: isLast,
           payload: 'interval:${timer.id}',
+          muted: isMuted.value,
         ),
       );
+    }
+
+    if (isRecurring &&
+        !timer.isPointInTime &&
+        allAlarmTimes.isNotEmpty &&
+        alarms.length < LocalNotificationAlarmScheduler.maxPendingPerSession) {
+      var cursorDay = DateTime(
+        allAlarmTimes.first.year,
+        allAlarmTimes.first.month,
+        allAlarmTimes.first.day,
+      ).add(const Duration(days: 1));
+      var nextId = allAlarmTimes.length;
+      for (
+        var d = 0;
+        d < 14 &&
+            alarms.length <
+                LocalNotificationAlarmScheduler.maxPendingPerSession;
+        d++
+      ) {
+        if (timer.matchesWeekday(cursorDay.weekday)) {
+          final nextWindow = _windowOnDate(timer, cursorDay);
+          final nextTimes = nextWindow.getAllAlarmTimes();
+          for (
+            var j = 0;
+            j < nextTimes.length &&
+                alarms.length <
+                    LocalNotificationAlarmScheduler.maxPendingPerSession;
+            j++
+          ) {
+            alarms.add(
+              ScheduledAlarm(
+                id: nextId % LocalNotificationAlarmScheduler.idSpaceSize,
+                at: nextTimes[j],
+                title: timer.name,
+                body: 'Alarm ${j + 1} of ${nextTimes.length}',
+                sound: timer.alarmSound,
+                isCompletion: false,
+                payload: 'interval:${timer.id}',
+                muted: isMuted.value,
+              ),
+            );
+            nextId++;
+          }
+        }
+        cursorDay = cursorDay.add(const Duration(days: 1));
+      }
     }
     return alarms;
   }
 
-  // Gene - Nov, 8, 2026: Suspend the in-app periodic ticker when backgrounded so it never races with OS notifications, and resume it cleanly in syncWithClock without re-playing already-fired cues.
-  // void syncWithClock() {
-  //   if (isRunning.value && !isCompleted.value) {
-  //     _tick();
-  //   } else if (!isCompleted.value) {
-  //     currentTime.value = _now();
-  //   }
-  // }
   void suspendTickerForBackground() {
     _ticker?.cancel();
     _ticker = null;
+    _clockTicker?.cancel();
+    _clockTicker = null;
   }
 
-  void syncWithClock() {
+  // Gene - Dec, 21, 2026: play missed cue when resume cancelled an unfired OS alarm
+  void syncWithClock({bool playCueOnCatchUp = false}) {
     if (isRunning.value && !isCompleted.value) {
-      _tick(playCue: false);
+      _tick(playCue: playCueOnCatchUp);
       if (isRunning.value && !isCompleted.value && _ticker == null) {
         _startTicker();
       }
@@ -340,63 +580,16 @@ class IntervalRunController {
   //     }
   //   }
   // }
+  // Gene - Dec, 21, 2026: check yesterday's overnight window before shifting to tonight
   void _initialize() {
+    _isSnoozeOnly = false;
+    _hasCustomSnooze = false;
     final now = _now();
     currentTime.value = now;
 
-    // Normalize start and end times to the current day.
-    DateTime normalizedStart = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      timer.startTime.hour,
-      timer.startTime.minute,
-      timer.startTime.second,
-    );
-
-    DateTime normalizedEnd =
-        timer.isPointInTime
-            ? normalizedStart
-            : DateTime(
-              now.year,
-              now.month,
-              now.day,
-              timer.endTime.hour,
-              timer.endTime.minute,
-              timer.endTime.second,
-            );
-
-    // A range whose end precedes its start crosses midnight: push the end
-    // to the next day.
-    if (!timer.isPointInTime && normalizedEnd.isBefore(normalizedStart)) {
-      normalizedEnd = normalizedEnd.add(const Duration(days: 1));
-    }
-
-    // If the entire window is in the past, shift it to the next day.
-    if (now.isAfter(normalizedEnd)) {
-      normalizedStart = normalizedStart.add(const Duration(days: 1));
-      normalizedEnd = normalizedEnd.add(const Duration(days: 1));
-    }
-
-    // Advance up to 7 days if normalizedStart's weekday is excluded by activeDays.
-    var daysChecked = 0;
-    while (daysChecked < 7 && !timer.matchesWeekday(normalizedStart.weekday)) {
-      normalizedStart = normalizedStart.add(const Duration(days: 1));
-      normalizedEnd = normalizedEnd.add(const Duration(days: 1));
-      daysChecked++;
-    }
-
-    // A temporary timer model with normalized dates computes the schedule.
-    final tempTimer = IntervalTimer(
-      id: timer.id,
-      name: timer.name,
-      startTime: normalizedStart,
-      endTime: normalizedEnd,
-      intervalValue: timer.intervalValue,
-      intervalType: timer.intervalType,
-      isPointInTime: timer.isPointInTime,
-      activeDays: timer.activeDays,
-    );
+    final tempTimer = _computeNextWindow(timer, now);
+    final normalizedStart = tempTimer.startTime;
+    final normalizedEnd = tempTimer.endTime;
 
     allAlarmTimes = tempTimer.getAllAlarmTimes();
 
@@ -468,9 +661,20 @@ class IntervalRunController {
   }
 
   void _startTicker() {
+    _clockTicker?.cancel();
+    _clockTicker = null;
     unawaited(WakelockPlus.enable());
     _ticker?.cancel();
     _ticker = Timer.periodic(tickInterval, (_) => _tick());
+  }
+
+  void _startClockTicker() {
+    _clockTicker?.cancel();
+    _clockTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!isRunning.value && !isCompleted.value && !_isClosed) {
+        currentTime.value = _now();
+      }
+    });
   }
 
   // Gene - Nov, 8, 2026: Added playCue flag to _tick so background boundary catch-up does not double-play cues over OS notification sounds.
@@ -516,23 +720,19 @@ class IntervalRunController {
   //     unawaited(_cuePlayer.playAlarm(timer.alarmSound));
   //   }
   // }
-  void _tick({bool playCue = true}) {
+  void _tick({bool playCue = true, bool syncAlarms = true}) {
     currentTime.value = _now();
     if (isCompleted.value || currentTime.value.isBefore(nextAlarmTime.value)) {
       return;
     }
-    // Advance past every alarm that already elapsed (several may have passed
-    // at once if the app was backgrounded), sounding only once — the
-    // dedicated completion alarm when the schedule just ended, a step cue
-    // otherwise.
     while (!isCompleted.value &&
         !currentTime.value.isBefore(nextAlarmTime.value)) {
       _advance();
     }
-    if (!isCompleted.value) {
+    if (!isCompleted.value && syncAlarms) {
       unawaited(_syncBackgroundAlarms());
     }
-    if (!playCue) {
+    if (!playCue || isMuted.value) {
       return;
     }
     if (isCompleted.value) {
@@ -617,23 +817,53 @@ class IntervalRunController {
   //   isRunning.value = !isRunning.value;
   //   unawaited(_syncBackgroundAlarms());
   // }
+  // Gene - Dec, 21, 2026: roll recurring schedules onto the next active day instead of disarming them
   void _advance() {
     if (currentAlarmIndex.value < allAlarmTimes.length - 1) {
       currentAlarmIndex.value += 1;
       nextAlarmTime.value = allAlarmTimes[currentAlarmIndex.value];
       segmentStartTime.value = allAlarmTimes[currentAlarmIndex.value - 1];
       _persistSessionIfActive();
+    } else if (isRecurring && !_isSnoozeOnly && allAlarmTimes.isNotEmpty) {
+      _logSessionCompletion();
+      _hasCustomSnooze = false;
+      final afterLast = allAlarmTimes.last.add(const Duration(seconds: 1));
+      var nextDay = DateTime(
+        afterLast.year,
+        afterLast.month,
+        afterLast.day,
+      );
+      if (allAlarmTimes.first.year == nextDay.year &&
+          allAlarmTimes.first.month == nextDay.month &&
+          allAlarmTimes.first.day == nextDay.day) {
+        nextDay = nextDay.add(const Duration(days: 1));
+      }
+      var daysChecked = 0;
+      while (daysChecked < 7 && !timer.matchesWeekday(nextDay.weekday)) {
+        nextDay = nextDay.add(const Duration(days: 1));
+        daysChecked++;
+      }
+      final nextWindow = _windowOnDate(timer, nextDay);
+      allAlarmTimes = nextWindow.getAllAlarmTimes();
+      currentAlarmIndex.value = 0;
+      segmentStartTime.value = _now();
+      nextAlarmTime.value = allAlarmTimes.first;
+      isCompleted.value = false;
+      isRunning.value = true;
+      timer.isActive = true;
+      _persistSessionIfActive();
     } else {
       isCompleted.value = true;
       isRunning.value = false;
+      _isSnoozeOnly = false;
       _ticker?.cancel();
       _ticker = null;
+      _clockTicker?.cancel();
+      _clockTicker = null;
       unawaited(WakelockCoordinator.releaseIfIdle());
       unawaited(_scheduler.cancelAll());
       _logSessionCompletion();
-      // Gene - Nov, 7, 2026: Clear persisted interval session when schedule completes.
       unawaited(DatabaseService().clearActiveIntervalSession());
-      // Gene - Nov, 14, 2026: Disarm IntervalTimer.isActive when schedule completes so the card switch reflects completion.
       timer.isActive = false;
       IntervalSessionService().syncArmedFlag(timer.id, isActive: false);
     }
@@ -653,6 +883,7 @@ class IntervalRunController {
     unawaited(_syncBackgroundAlarms());
   }
 
+  // Gene - Dec, 21, 2026: skip missed alarms silently on resume and keep the wall clock ticking while paused
   void toggle() {
     if (isCompleted.value) {
       return;
@@ -662,10 +893,20 @@ class IntervalRunController {
     if (!nextRunning) {
       _ticker?.cancel();
       _ticker = null;
+      _startClockTicker();
       unawaited(WakelockCoordinator.releaseIfIdle());
     } else {
-      _startTicker();
+      _tick(playCue: false, syncAlarms: false);
+      if (!isCompleted.value) {
+        _startTicker();
+      }
     }
+    _persistSessionIfActive();
+    unawaited(_syncBackgroundAlarms());
+  }
+
+  void toggleMute() {
+    isMuted.value = !isMuted.value;
     _persistSessionIfActive();
     unawaited(_syncBackgroundAlarms());
   }
@@ -740,11 +981,34 @@ class IntervalRunController {
   //   }
   //   unawaited(_syncBackgroundAlarms());
   // }
+  // Gene - Dec, 21, 2026: schedule only the snooze alarm on cold-start snooze without shifting to tomorrow
+  void startSnoozeOnly(Duration duration) {
+    final now = _now();
+    final snoozeTime = now.add(duration);
+    currentTime.value = now;
+    segmentStartTime.value = now;
+    allAlarmTimes = <DateTime>[snoozeTime];
+    currentAlarmIndex.value = 0;
+    nextAlarmTime.value = snoozeTime;
+    isCompleted.value = false;
+    isRunning.value = true;
+    _isSnoozeOnly = true;
+    _hasCustomSnooze = true;
+    _startTicker();
+    if (identical(IntervalSessionService().active.value, this)) {
+      timer.isActive = true;
+      IntervalSessionService().syncArmedFlag(timer.id, isActive: true);
+      unawaited(IntervalSessionService().persistActiveSession());
+    }
+    unawaited(_syncBackgroundAlarms());
+  }
+
   void snooze(Duration duration) {
     final now = _now();
     final snoozeTime = now.add(duration);
     currentTime.value = now;
     segmentStartTime.value = now;
+    _hasCustomSnooze = true;
 
     final updated = List<DateTime>.from(allAlarmTimes)..add(snoozeTime);
     updated.sort();
@@ -768,6 +1032,7 @@ class IntervalRunController {
     final durationInSeconds =
         allAlarmTimes.last.difference(allAlarmTimes.first).inSeconds;
     try {
+      // Gene - Dec, 21, 2026: guard async history failures so completion never leaks unhandled errors
       unawaited(
         _logHistory(
           SessionHistory(
@@ -778,7 +1043,7 @@ class IntervalRunController {
             loopCount: 0,
             sessionType: 'interval',
           ),
-        ),
+        ).catchError((_) {}),
       );
     } catch (_) {
       // History is a nicety; a logging failure must not kill the alarm flow.
@@ -792,8 +1057,12 @@ class IntervalRunController {
   //   unawaited(_scheduler.cancelAll());
   //   unawaited(WakelockPlus.disable());
   // }
+  // Gene - Dec, 21, 2026: clear isRunning before releasing wakelock so this closed controller doesn't hold it on
   void onClose() {
+    _isClosed = true;
     _ticker?.cancel();
+    _clockTicker?.cancel();
+    isRunning.value = false;
     unawaited(_cuePlayer.dispose());
     unawaited(_scheduler.cancelAll());
     unawaited(WakelockCoordinator.releaseIfIdle());

@@ -38,15 +38,53 @@ class SettingsController {
         await LocalNotificationAlarmScheduler.checkNotificationStatus();
   }
 
+  // Gene - Dec, 21, 2026: keep old tap handler commented out and avoid kicking users to OS settings on first prompt
+  // Future<void> handleNotificationAccessTap() async {
+  //   final current = notificationStatus.value;
+  //   if (current.notificationsEnabled == false ||
+  //       current.exactAlarmsEnabled == false) {
+  //     await LocalNotificationAlarmScheduler.requestPermissionsFromSettings();
+  //     await refreshNotificationStatus();
+  //     if (notificationStatus.value.needsAttention) {
+  //       await LocalNotificationAlarmScheduler.openSystemNotificationSettings();
+  //     }
+  //     return;
+  //   }
+  //   await LocalNotificationAlarmScheduler.openSystemNotificationSettings();
+  // }
   Future<void> handleNotificationAccessTap() async {
     final current = notificationStatus.value;
-    if (current.notificationsEnabled == false ||
+    if (current.notificationsEnabled == true &&
         current.exactAlarmsEnabled == false) {
-      await LocalNotificationAlarmScheduler.requestPermissionsFromSettings();
+      await LocalNotificationAlarmScheduler.requestExactAlarmsOnly();
       await refreshNotificationStatus();
-      if (notificationStatus.value.needsAttention) {
-        await LocalNotificationAlarmScheduler.openSystemNotificationSettings();
+      return;
+    }
+    if (current.notificationsEnabled == true &&
+        current.exactAlarmsEnabled != false &&
+        current.fullScreenIntentEnabled == false) {
+      await LocalNotificationAlarmScheduler.openFullScreenIntentSettings();
+      await refreshNotificationStatus();
+      return;
+    }
+    if (current.notificationsEnabled == null) {
+      await LocalNotificationAlarmScheduler.openSystemNotificationSettings();
+      return;
+    }
+    final needsPermission =
+        current.notificationsEnabled == false ||
+        current.iosAlertsEnabled == false ||
+        current.iosSoundsEnabled == false ||
+        current.iosProvisionalOnly == true;
+    if (needsPermission) {
+      final alreadyPrompted =
+          LocalNotificationAlarmScheduler.hasPromptedPermission;
+      if (!alreadyPrompted) {
+        await LocalNotificationAlarmScheduler.requestPermissionsFromSettings();
+        await refreshNotificationStatus();
+        return;
       }
+      await LocalNotificationAlarmScheduler.openSystemNotificationSettings();
       return;
     }
     await LocalNotificationAlarmScheduler.openSystemNotificationSettings();

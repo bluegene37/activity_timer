@@ -1,6 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+// Gene - Dec, 21, 2026: add alarm sound picker and active session sync to brew editor
+import '../components/alarm_sound_picker.dart';
 import '../models/brew_recipe.dart';
+import '../services/brew_session_service.dart';
+import '../services/cue_player.dart';
 import '../services/database_service.dart';
 import '../theme/brew_theme.dart';
 
@@ -16,6 +22,7 @@ class BrewEditScreen extends StatefulWidget {
 
 class _BrewEditScreenState extends State<BrewEditScreen> {
   final DatabaseService _database = DatabaseService();
+  final AudioCuePlayer _cuePlayer = AudioCuePlayer();
   late final TextEditingController _nameField = TextEditingController(
     text: widget.recipe.name,
   );
@@ -136,14 +143,29 @@ class _BrewEditScreenState extends State<BrewEditScreen> {
       await _database.createBrewRecipe(_draft);
     } else {
       await _database.updateBrewRecipe(_draft);
+      BrewSessionService().refreshIfActive(_draft);
     }
     if (mounted) {
       Navigator.pop(context, true);
     }
   }
 
+  Future<void> _selectAlarmSound() async {
+    final choice = await showAlarmSoundPicker(
+      context,
+      selected: _draft.alarmSound,
+      title: 'Brew Alarm Sound',
+      cuePlayer: _cuePlayer,
+    );
+    final sound = choice?.sound;
+    if (sound != null && mounted) {
+      setState(() => _draft.alarmSoundName = sound.name);
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(_cuePlayer.dispose());
     _nameField.dispose();
     _doseField.dispose();
     _ratioField.dispose();
@@ -270,7 +292,22 @@ class _BrewEditScreenState extends State<BrewEditScreen> {
                 'Total water ${_totalWater.round()}g',
                 style: TextStyle(color: palette.inkSoft),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              ListTile(
+                key: const Key('brew-alarm-sound-tile'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Alarm Sound',
+                  style: TextStyle(color: palette.ink),
+                ),
+                subtitle: Text(
+                  _draft.alarmSound.displayName,
+                  style: TextStyle(color: palette.inkSoft),
+                ),
+                trailing: Icon(Icons.chevron_right, color: palette.inkSoft),
+                onTap: () => unawaited(_selectAlarmSound()),
+              ),
+              const SizedBox(height: 12),
               for (var i = 0; i < _draft.steps.length; i++)
                 _StepRow(
                   // Keyed by step identity, not position: BrewStep has no ==

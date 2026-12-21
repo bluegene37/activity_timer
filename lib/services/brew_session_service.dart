@@ -33,6 +33,20 @@ class BrewSessionService {
   DateTime Function()? _lastClock;
   // Gene - Nov, 8, 2026: Guard against concurrent restoreSessionIfActive calls when notification tap and lifecycle resume fire simultaneously.
   Future<BrewRunController?>? _restoreInFlight;
+  // Gene - Dec, 21, 2026: track mounted run screens so background finish doesn't dispose a visible controller
+  int _attachedScreens = 0;
+
+  bool get hasAttachedScreen => _attachedScreens > 0;
+
+  void attachScreen() {
+    _attachedScreens++;
+  }
+
+  void detachScreen() {
+    if (_attachedScreens > 0) {
+      _attachedScreens--;
+    }
+  }
 
   /// True while a brew has been started and has not finished — exactly the
   /// window in which the floater should be visible.
@@ -174,16 +188,46 @@ class BrewSessionService {
     }
   }
 
+  // Gene - Dec, 21, 2026: sync brew edits into an active or idle session
+  void refreshIfActive(BrewRecipe updated) {
+    final current = active.value;
+    if (current == null || current.recipe.id != updated.id) {
+      return;
+    }
+    if (!hasBrewInProgress) {
+      final cuePlayer = _lastCuePlayer;
+      final scheduler = _lastScheduler;
+      final clock = _lastClock;
+      current.onClose();
+      final next = BrewRunController(
+        recipe: updated,
+        cuePlayer: cuePlayer,
+        scheduler: scheduler,
+        clock: clock,
+      );
+      setAfterBuild(active, next);
+      return;
+    }
+    current.refreshRecipe(updated);
+  }
+
+  // Gene - Dec, 21, 2026: keep finished controller alive while a run screen is attached or opened from notification
   Future<BrewRunController?> syncOrRestore({
     DatabaseService? databaseService,
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
     DateTime Function()? clock,
+    bool playMissedCue = false,
+    bool keepCompletedForNavigation = false,
   }) async {
     final current = active.value;
     if (current != null) {
-      current.syncWithClock();
+      current.syncWithClock(playCueOnCatchUp: playMissedCue);
       if (current.isFinished.value) {
+        unawaited(DatabaseService().clearActiveBrewSession());
+        if (hasAttachedScreen || keepCompletedForNavigation) {
+          return current;
+        }
         clear();
         return null;
       }
@@ -277,9 +321,12 @@ class BrewSessionService {
       savedCarriedMs: data['carriedMs'] as int? ?? 0,
       stepStartedAtMs: data['stepStartedAtMs'] as int?,
       wasRunning: data['isRunning'] as bool? ?? false,
+      savedIsMuted: data['isMuted'] as bool? ?? false,
     );
 
     if (controller.isFinished.value) {
+      // Gene - Dec, 21, 2026: dispose controller and cue player when restored brew is already done
+      controller.onClose();
       await db.clearActiveBrewSession();
       return null;
     }

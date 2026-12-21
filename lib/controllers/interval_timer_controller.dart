@@ -76,11 +76,28 @@ class IntervalTimerController {
   //     );
   //   }
   // }
+  // Gene - Dec, 21, 2026: disarm the deleted timer's slot even if another alert is focused
+  // Future<void> deleteIntervalTimer(String id) async {
+  //   try {
+  //     if (IntervalSessionService().active.value?.timer.id == id) {
+  //       IntervalSessionService().clear(timerId: id);
+  //     }
+  //     await _databaseService.deleteIntervalTimer(id);
+  //     intervalTimers.removeWhere((timer) => timer.id == id);
+  //
+  //     await Future<void>.delayed(const Duration(milliseconds: 100));
+  //     UiMessenger().showMessage('Interval timer deleted', title: 'Success');
+  //   } catch (e) {
+  //     await Future<void>.delayed(const Duration(milliseconds: 100));
+  //     UiMessenger().showMessage(
+  //       'Failed to delete interval timer: $e',
+  //       title: 'Error',
+  //     );
+  //   }
+  // }
   Future<void> deleteIntervalTimer(String id) async {
     try {
-      if (IntervalSessionService().active.value?.timer.id == id) {
-        IntervalSessionService().clear(timerId: id);
-      }
+      await IntervalSessionService().disarmTimer(id);
       await _databaseService.deleteIntervalTimer(id);
       intervalTimers.removeWhere((timer) => timer.id == id);
 
@@ -100,7 +117,39 @@ class IntervalTimerController {
     await loadIntervalTimers();
   }
 
-  // Gene - Nov, 8, 2026: Toggle an interval timer or time alert armed/disarmed directly from the list card switch.
+  // Gene - Dec, 21, 2026: let multiple interval and time alerts stay armed at the same time
+  // Future<void> toggleTimerActive(IntervalTimer timer, bool active) async {
+  //   try {
+  //     timer.isActive = active;
+  //     timer.updatedAt = DateTime.now();
+  //     await _databaseService.updateIntervalTimer(timer);
+  //
+  //     if (active) {
+  //       for (final other in intervalTimers) {
+  //         if (other.id != timer.id && other.isActive) {
+  //           other.isActive = false;
+  //           await _databaseService.updateIntervalTimer(other);
+  //         }
+  //       }
+  //       IntervalSessionService().obtain(timer);
+  //       UiMessenger().showMessage(
+  //         'Armed "${timer.name}" (${timer.recurrenceLabel})',
+  //         title: 'Alert Armed',
+  //       );
+  //     } else {
+  //       final running = IntervalSessionService().active.value;
+  //       if (running != null && running.timer.id == timer.id) {
+  //         IntervalSessionService().clear();
+  //       }
+  //     }
+  //     intervalTimers.value = List.of(intervalTimers);
+  //   } catch (e) {
+  //     UiMessenger().showMessage(
+  //       'Failed to update alert state: $e',
+  //       title: 'Error',
+  //     );
+  //   }
+  // }
   Future<void> toggleTimerActive(IntervalTimer timer, bool active) async {
     try {
       timer.isActive = active;
@@ -108,22 +157,13 @@ class IntervalTimerController {
       await _databaseService.updateIntervalTimer(timer);
 
       if (active) {
-        for (final other in intervalTimers) {
-          if (other.id != timer.id && other.isActive) {
-            other.isActive = false;
-            await _databaseService.updateIntervalTimer(other);
-          }
-        }
-        IntervalSessionService().obtain(timer);
+        await IntervalSessionService().armTimer(timer);
         UiMessenger().showMessage(
           'Armed "${timer.name}" (${timer.recurrenceLabel})',
           title: 'Alert Armed',
         );
       } else {
-        final running = IntervalSessionService().active.value;
-        if (running != null && running.timer.id == timer.id) {
-          IntervalSessionService().clear();
-        }
+        await IntervalSessionService().disarmTimer(timer.id);
       }
       intervalTimers.value = List.of(intervalTimers);
     } catch (e) {

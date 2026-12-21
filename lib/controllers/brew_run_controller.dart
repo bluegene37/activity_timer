@@ -4,6 +4,8 @@ import 'package:signals/signals_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../models/brew_recipe.dart';
+// Gene - Dec, 21, 2026: log completed brews into session history
+import '../models/session_history.dart';
 import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 // Gene - Nov, 7, 2026: Added DatabaseService import for active brew session persistence.
@@ -20,6 +22,7 @@ class BrewRunController {
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
     DateTime Function()? clock,
+    Future<void> Function(SessionHistory)? historyLogger,
     this.tickInterval = const Duration(milliseconds: 200),
   }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
        _scheduler =
@@ -27,23 +30,31 @@ class BrewRunController {
            LocalNotificationAlarmScheduler(
              idBase: LocalNotificationAlarmScheduler.brewIdBase,
            ),
-       _now = clock ?? DateTime.now;
+       _now = clock ?? DateTime.now,
+       _logHistory =
+           historyLogger ??
+           ((history) => DatabaseService().logSessionHistory(history));
 
-  final BrewRecipe recipe;
+  BrewRecipe recipe;
   final Duration tickInterval;
 
   final CuePlayer _cuePlayer;
   final AlarmScheduler _scheduler;
   final DateTime Function() _now;
+  final Future<void> Function(SessionHistory) _logHistory;
 
   final stepIndex = signal(0);
   final elapsedInStepMs = signal(0);
   final isRunning = signal(false);
   final isFinished = signal(false);
+  // Gene - Dec, 21, 2026: per-session mute toggle, pour-end cue flag, and close guard
+  final isMuted = signal(false);
 
   Timer? _ticker;
   DateTime? _stepStartedAt;
   int _carriedMs = 0;
+  bool _pourWindowCuePlayed = false;
+  bool _isClosed = false;
 
   BrewStep get currentStep => recipe.steps[stepIndex.value];
 
@@ -220,6 +231,7 @@ class BrewRunController {
       'carriedMs': _carriedMs,
       'stepStartedAtMs': _stepStartedAt?.millisecondsSinceEpoch,
       'isRunning': isRunning.value,
+      'isMuted': isMuted.value,
       'lastUpdatedMs': _now().millisecondsSinceEpoch,
     };
     try {
@@ -238,9 +250,10 @@ class BrewRunController {
     _ticker = null;
   }
 
-  void syncWithClock() {
+  // Gene - Dec, 21, 2026: allow catching up a missed cue when resume cancelled an unfired OS alarm
+  void syncWithClock({bool playCueOnCatchUp = false}) {
     if (isRunning.value && !isFinished.value) {
-      _tick(playCue: false);
+      _tick(playCue: playCueOnCatchUp);
       if (isRunning.value && !isFinished.value && _ticker == null) {
         _ticker = Timer.periodic(tickInterval, (_) => _tick());
       }
@@ -277,20 +290,31 @@ class BrewRunController {
 
   /// Hands the remaining step boundaries to the OS so a brew keeps calling
   /// the next pour even with the phone locked.
+  // Gene - Dec, 21, 2026: re-check state after awaiting ensurePermission so closed/paused brews don't leave orphan alarms
   Future<void> _syncBackgroundAlarms() async {
-    if (!isRunning.value || isFinished.value) {
+    if (_isClosed || !isRunning.value || isFinished.value) {
       await _scheduler.cancelAll();
       return;
     }
     await _scheduler.ensurePermission();
+    if (_isClosed || !isRunning.value || isFinished.value) {
+      await _scheduler.cancelAll();
+      return;
+    }
     await _scheduler.schedule(pendingAlarms());
   }
 
   /// The step boundaries still ahead, as wall-clock times. Exposed for tests.
+  // Gene - Dec, 21, 2026: compute live elapsed ms when running and include per-session mute flag
   List<ScheduledAlarm> pendingAlarms() {
     final alarms = <ScheduledAlarm>[];
-    var offsetMs = currentStep.seconds * 1000 - elapsedInStepMs.value;
     final from = _now();
+    final startedAt = _stepStartedAt;
+    final liveElapsedMs =
+        (isRunning.value && startedAt != null)
+            ? _carriedMs + from.difference(startedAt).inMilliseconds
+            : elapsedInStepMs.value;
+    var offsetMs = currentStep.seconds * 1000 - liveElapsedMs;
 
     for (var i = stepIndex.value; i < recipe.steps.length; i++) {
       if (i > stepIndex.value) {
@@ -312,10 +336,26 @@ class BrewRunController {
           sound: recipe.alarmSound,
           isCompletion: isLast,
           payload: 'brew:${recipe.id}',
+          muted: isMuted.value,
         ),
       );
     }
     return alarms;
+  }
+
+  void toggleMute() {
+    isMuted.value = !isMuted.value;
+    unawaited(_syncBackgroundAlarms());
+    unawaited(_persistSession());
+  }
+
+  void refreshRecipe(BrewRecipe updated) {
+    recipe = updated;
+    if (stepIndex.value >= recipe.steps.length) {
+      stepIndex.value = recipe.steps.length - 1;
+    }
+    unawaited(_syncBackgroundAlarms());
+    unawaited(_persistSession());
   }
 
   // Gene - Nov, 22, 2026: Compute exact elapsed time from _now() on pause(), guard non-running pause(), and coordinate wakelock release on pause/reset.
@@ -371,6 +411,7 @@ class BrewRunController {
     _ticker = null;
     _stepStartedAt = null;
     _carriedMs = 0;
+    _pourWindowCuePlayed = false;
     stepIndex.value = 0;
     elapsedInStepMs.value = 0;
     isRunning.value = false;
@@ -415,6 +456,7 @@ class BrewRunController {
   // }
   // Gene - Nov, 22, 2026: Coordinate wakelock release via WakelockCoordinator on _finish/_close and avoid duplicate _syncBackgroundAlarms call during restoreFromSnapshot catch-up.
   // void _tick({bool playCue = true}) {
+  // Gene - Dec, 21, 2026: play at most one cue on multi-step catch-up and chime when a pour window closes
   void _tick({bool playCue = true, bool syncAlarms = true}) {
     final startedAt = _stepStartedAt;
     if (startedAt == null) {
@@ -429,29 +471,38 @@ class BrewRunController {
       final overflowMs = elapsedInStepMs.value - currentStep.seconds * 1000;
 
       if (stepIndex.value == recipe.steps.length - 1) {
-        // The final boundary gets the dedicated completion alarm rather
-        // than a step cue.
-        if (playCue) {
+        if (playCue && !isMuted.value) {
           unawaited(_cuePlayer.playCompletion());
         }
         _finish();
         return;
-      }
-      if (playCue) {
-        unawaited(_cuePlayer.playAlarm(recipe.alarmSound));
       }
 
       stepIndex.value += 1;
       _carriedMs = overflowMs;
       _stepStartedAt = _now();
       elapsedInStepMs.value = overflowMs;
+      _pourWindowCuePlayed = false;
       advancedStep = true;
     }
     if (advancedStep) {
+      if (playCue && !isMuted.value) {
+        unawaited(_cuePlayer.playAlarm(recipe.alarmSound));
+      }
       if (syncAlarms) {
         unawaited(_syncBackgroundAlarms());
       }
       unawaited(_persistSession());
+      return;
+    }
+    if (!isFinished.value &&
+        currentStep.isPour &&
+        !isPouring &&
+        !_pourWindowCuePlayed) {
+      _pourWindowCuePlayed = true;
+      if (playCue && !isMuted.value) {
+        unawaited(_cuePlayer.playPourWindowEnd());
+      }
     }
   }
 
@@ -464,7 +515,29 @@ class BrewRunController {
     isFinished.value = true;
     unawaited(WakelockCoordinator.releaseIfIdle());
     unawaited(_scheduler.cancelAll());
+    _logSessionCompletion();
     unawaited(DatabaseService().clearActiveBrewSession());
+  }
+
+  void _logSessionCompletion() {
+    final totalSeconds = recipe.steps.fold<int>(
+      0,
+      (sum, step) => sum + step.seconds,
+    );
+    try {
+      // Gene - Dec, 21, 2026: swallow async history errors so uninitialized storage never throws in _finish
+      unawaited(
+        _logHistory(
+          SessionHistory(
+            title: recipe.name,
+            totalDurationInSeconds: totalSeconds > 0 ? totalSeconds : 1,
+            itemCount: recipe.steps.length,
+            loopCount: 0,
+            sessionType: 'brew',
+          ),
+        ).catchError((_) {}),
+      );
+    } catch (_) {}
   }
 
   void restoreFromSnapshot({
@@ -473,11 +546,15 @@ class BrewRunController {
     required int savedCarriedMs,
     required int? stepStartedAtMs,
     required bool wasRunning,
+    bool savedIsMuted = false,
   }) {
     stepIndex.value = initialStepIndex.clamp(0, recipe.steps.length - 1);
+    isMuted.value = savedIsMuted;
+    _pourWindowCuePlayed = currentStep.isPour && !isPouring;
     if (!wasRunning) {
       _carriedMs = savedCarriedMs;
       elapsedInStepMs.value = savedElapsedInStepMs;
+      _pourWindowCuePlayed = currentStep.isPour && !isPouring;
       isRunning.value = false;
       isFinished.value = false;
       return;
@@ -502,6 +579,7 @@ class BrewRunController {
   }
 
   void onClose() {
+    _isClosed = true;
     _ticker?.cancel();
     isRunning.value = false;
     unawaited(_cuePlayer.dispose());

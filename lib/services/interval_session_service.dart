@@ -45,6 +45,117 @@ class IntervalSessionService {
   Future<IntervalRunController?>? _restoreInFlight;
   // Gene - Nov, 22, 2026: Preserve recently completed interval timer so tapping Snooze 5m on a delivered notification still succeeds after auto-cleanup.
   IntervalTimer? _lastCompletedTimer;
+  // Gene - Dec, 21, 2026: track mounted screens and slot assignments for multi-armed alerts
+  int _attachedScreens = 0;
+  static const int slotSize = 50;
+  static const int maxSlots =
+      LocalNotificationAlarmScheduler.idSpaceSize ~/ slotSize;
+  final Map<String, int> _slotIndexByTimerId = <String, int>{};
+
+  bool get hasAttachedScreen => _attachedScreens > 0;
+
+  void attachScreen() {
+    _attachedScreens++;
+  }
+
+  void detachScreen() {
+    if (_attachedScreens > 0) {
+      _attachedScreens--;
+    }
+  }
+
+  // Stable FNV-1a 32-bit hash so slot IDs match across restarts and background isolates.
+  int slotBaseFor(String timerId) {
+    final existing = _slotIndexByTimerId[timerId];
+    if (existing != null) {
+      return LocalNotificationAlarmScheduler.intervalIdBase +
+          (existing * slotSize);
+    }
+    var hash = 0x811c9dc5;
+    for (final unit in timerId.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    var slot = hash % maxSlots;
+    final used = _slotIndexByTimerId.values.toSet();
+    for (var probe = 0; probe < maxSlots && used.contains(slot); probe++) {
+      slot = (slot + 1) % maxSlots;
+    }
+    _slotIndexByTimerId[timerId] = slot;
+    return LocalNotificationAlarmScheduler.intervalIdBase + (slot * slotSize);
+  }
+
+  LocalNotificationAlarmScheduler _schedulerForTimer(
+    String timerId, {
+    DateTime Function()? clock,
+  }) => LocalNotificationAlarmScheduler(
+    idBase: slotBaseFor(timerId),
+    slotSize: slotSize,
+    clock: clock,
+  );
+
+  Future<void> armTimer(
+    IntervalTimer timer, {
+    AlarmScheduler? scheduler,
+    DateTime Function()? clock,
+  }) async {
+    timer.isActive = true;
+    syncArmedFlag(timer.id, isActive: true);
+    final current = active.value;
+    if (current != null && current.timer.id == timer.id) {
+      await current.rescheduleBackgroundAlarms();
+      return;
+    }
+    final targetScheduler =
+        scheduler ?? _schedulerForTimer(timer.id, clock: clock);
+    await targetScheduler.ensurePermission();
+    final alarms = IntervalRunController.buildPendingAlarmsForTimer(
+      timer,
+      (clock ?? DateTime.now)(),
+      maxPending: slotSize,
+    );
+    await targetScheduler.schedule(alarms);
+  }
+
+  Future<void> disarmTimer(
+    String timerId, {
+    AlarmScheduler? scheduler,
+  }) async {
+    syncArmedFlag(timerId, isActive: false);
+    final current = active.value;
+    if (current != null && current.timer.id == timerId) {
+      clear(timerId: timerId);
+      return;
+    }
+    final targetScheduler = scheduler ?? _schedulerForTimer(timerId);
+    await targetScheduler.cancelAll();
+  }
+
+  Future<void> syncAllArmedTimers({
+    DatabaseService? databaseService,
+    DateTime Function()? clock,
+  }) async {
+    final db = databaseService ?? DatabaseService();
+    final timers = await db.getAllIntervalTimers();
+    final activeId = active.value?.timer.id;
+    for (final timer in timers) {
+      if (!timer.isActive || timer.id == activeId) {
+        continue;
+      }
+      final targetScheduler = _schedulerForTimer(timer.id, clock: clock);
+      final alarms = IntervalRunController.buildPendingAlarmsForTimer(
+        timer,
+        (clock ?? DateTime.now)(),
+        maxPending: slotSize,
+      );
+      if (alarms.isNotEmpty) {
+        await targetScheduler.schedule(alarms);
+      } else if (timer.activeDays.isEmpty) {
+        syncArmedFlag(timer.id, isActive: false);
+        await targetScheduler.cancelAll();
+      }
+    }
+  }
 
   /// True while an interval schedule is still ticking toward alarms —
   /// exactly the window in which the floater should be visible. (Interval
@@ -180,6 +291,7 @@ class IntervalSessionService {
   //   });
   //   return controller;
   // }
+  // Gene - Dec, 21, 2026: assign a dedicated notification slot per timer and leave other armed alerts alone
   IntervalRunController obtain(
     IntervalTimer timer, {
     CuePlayer? cuePlayer,
@@ -190,10 +302,12 @@ class IntervalSessionService {
     if (current != null && current.timer.id == timer.id) {
       return current;
     }
-    final previousTimerId = current?.timer.id;
+    final previousTimer = current?.timer;
     current?.onClose();
-    if (previousTimerId != null && previousTimerId != timer.id) {
-      syncArmedFlag(previousTimerId, isActive: false);
+    if (previousTimer != null &&
+        previousTimer.id != timer.id &&
+        previousTimer.isActive) {
+      unawaited(armTimer(previousTimer, clock: _lastClock));
     }
     _lastCompletedTimer = null;
     _lastCuePlayer = cuePlayer;
@@ -201,18 +315,12 @@ class IntervalSessionService {
     _lastClock = clock;
     timer.isActive = true;
     syncArmedFlag(timer.id, isActive: true);
-    if (locator.isRegistered<IntervalTimerController>()) {
-      final listCtrl = locator<IntervalTimerController>();
-      for (final other in listCtrl.intervalTimers) {
-        if (other.id != timer.id && other.isActive) {
-          syncArmedFlag(other.id, isActive: false);
-        }
-      }
-    }
+    final resolvedScheduler =
+        scheduler ?? _schedulerForTimer(timer.id, clock: clock);
     final controller = IntervalRunController(
       timer: timer,
       cuePlayer: cuePlayer,
-      scheduler: scheduler,
+      scheduler: resolvedScheduler,
       clock: clock,
     );
     controller.onInit();
@@ -269,24 +377,30 @@ class IntervalSessionService {
     }
   }
 
+  // Gene - Dec, 21, 2026: save full snapshot on edit refresh and arm/disarm without wiping unrelated alerts
   IntervalRunController? refreshIfActive(IntervalTimer updatedTimer) {
     final current = active.value;
     if (current == null && !updatedTimer.isActive) {
       return null;
     }
-    if (current != null &&
-        current.timer.id != updatedTimer.id &&
-        !updatedTimer.isActive) {
+    if (current != null && current.timer.id != updatedTimer.id) {
+      if (updatedTimer.isActive) {
+        unawaited(armTimer(updatedTimer));
+      } else {
+        unawaited(disarmTimer(updatedTimer.id));
+      }
       return current;
     }
     final cuePlayer = _lastCuePlayer;
-    final scheduler = _lastScheduler;
+    final scheduler =
+        _lastScheduler ?? _schedulerForTimer(updatedTimer.id, clock: _lastClock);
     final clock = _lastClock;
     current?.onClose();
     _restoreInFlight = null;
     if (!updatedTimer.isActive) {
       setAfterBuild(active, null);
       unawaited(DatabaseService().clearActiveIntervalSession());
+      unawaited(scheduler.cancelAll());
       return null;
     }
     final next = IntervalRunController(
@@ -297,14 +411,7 @@ class IntervalSessionService {
     );
     next.onInit();
     setAfterBuild(active, next);
-    final nowMs = (clock ?? DateTime.now)().millisecondsSinceEpoch;
-    unawaited(
-      DatabaseService().saveActiveIntervalSession({
-        'timerId': updatedTimer.id,
-        'timerJson': updatedTimer.toJson(),
-        'startedAtMs': nowMs,
-      }),
-    );
+    unawaited(DatabaseService().saveActiveIntervalSession(next.toSnapshot()));
     return next;
   }
 
@@ -343,8 +450,14 @@ class IntervalSessionService {
   //     });
   //   }
   // }
+  // Gene - Dec, 21, 2026: only clear the matching timer slot when a specific timerId is passed
   void clear({String? timerId, bool preserveSnoozeFallback = false}) {
     final current = active.value;
+    if (timerId != null && current != null && current.timer.id != timerId) {
+      unawaited(_schedulerForTimer(timerId).cancelAll());
+      syncArmedFlag(timerId, isActive: false);
+      return;
+    }
     final endedTimerId = current?.timer.id ?? timerId;
     if (preserveSnoozeFallback && current != null) {
       _lastCompletedTimer = current.timer;
@@ -357,9 +470,11 @@ class IntervalSessionService {
     } else {
       final scheduler =
           _lastScheduler ??
-          LocalNotificationAlarmScheduler(
-            idBase: LocalNotificationAlarmScheduler.intervalIdBase,
-          );
+          (endedTimerId != null
+              ? _schedulerForTimer(endedTimerId)
+              : LocalNotificationAlarmScheduler(
+                idBase: LocalNotificationAlarmScheduler.intervalIdBase,
+              ));
       unawaited(scheduler.cancelAll());
     }
     _lastCuePlayer = null;
@@ -428,16 +543,24 @@ class IntervalSessionService {
   //     clock: clock ?? _lastClock,
   //   );
   // }
+  // Gene - Dec, 21, 2026: keep completed controller alive while a run screen is attached or opened from a notification
   Future<IntervalRunController?> syncOrRestore({
     DatabaseService? databaseService,
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
     DateTime Function()? clock,
+    bool playMissedCue = false,
+    bool keepCompletedForNavigation = false,
   }) async {
     final current = active.value;
     if (current != null) {
-      current.syncWithClock();
+      current.syncWithClock(playCueOnCatchUp: playMissedCue);
       if (current.isCompleted.value) {
+        _lastCompletedTimer = current.timer;
+        unawaited(DatabaseService().clearActiveIntervalSession());
+        if (hasAttachedScreen || keepCompletedForNavigation) {
+          return current;
+        }
         clear(preserveSnoozeFallback: true);
         return null;
       }
@@ -613,7 +736,10 @@ class IntervalSessionService {
     }
 
     final resolvedCuePlayer = cuePlayer ?? _lastCuePlayer;
-    final resolvedScheduler = scheduler ?? _lastScheduler;
+    final resolvedScheduler =
+        scheduler ??
+        _lastScheduler ??
+        _schedulerForTimer(timer.id, clock: clock ?? _lastClock);
     final resolvedClock = clock ?? _lastClock;
 
     final controller = IntervalRunController(
@@ -639,6 +765,7 @@ class IntervalSessionService {
     return controller;
   }
 
+  // Gene - Dec, 21, 2026: avoid calling obtain() on cold snooze so finished schedules don't shift to tomorrow or double-schedule
   Future<IntervalRunController?> snoozeActiveOrRestored(
     Duration duration, {
     String? timerId,
@@ -648,15 +775,17 @@ class IntervalSessionService {
     DateTime Function()? clock,
   }) async {
     final existing = active.value;
-    if (existing != null) {
+    if (existing != null && (timerId == null || existing.timer.id == timerId)) {
       existing.snooze(duration);
       return existing;
     }
 
     final db = databaseService ?? DatabaseService();
     IntervalTimer? timer;
+    Map<String, dynamic>? savedSnapshot;
     final data = await db.getActiveIntervalSession();
-    if (data != null) {
+    if (data != null && (timerId == null || data['timerId'] == timerId)) {
+      savedSnapshot = data;
       final savedId = data['timerId'] as String?;
       if (savedId != null) {
         timer = await db.getIntervalTimer(savedId);
@@ -680,13 +809,33 @@ class IntervalSessionService {
       return null;
     }
 
-    final controller = obtain(
-      timer,
-      cuePlayer: cuePlayer ?? _lastCuePlayer,
-      scheduler: scheduler ?? _lastScheduler,
-      clock: clock ?? _lastClock,
+    final resolvedCuePlayer = cuePlayer ?? _lastCuePlayer;
+    final resolvedClock = clock ?? _lastClock;
+    final resolvedScheduler =
+        scheduler ??
+        _lastScheduler ??
+        _schedulerForTimer(timer.id, clock: resolvedClock);
+
+    existing?.onClose();
+    _lastCuePlayer = resolvedCuePlayer;
+    _lastScheduler = resolvedScheduler;
+    _lastClock = resolvedClock;
+
+    final controller = IntervalRunController(
+      timer: timer,
+      cuePlayer: resolvedCuePlayer,
+      scheduler: resolvedScheduler,
+      clock: resolvedClock,
     );
-    controller.snooze(duration);
+    setAfterBuild(active, controller);
+    if (savedSnapshot != null && savedSnapshot['allAlarmTimesMs'] is List) {
+      controller.restoreFromSnapshot(savedSnapshot, syncAlarms: false);
+      if (!controller.isCompleted.value) {
+        controller.snooze(duration);
+        return controller;
+      }
+    }
+    controller.startSnoozeOnly(duration);
     return controller;
   }
 }

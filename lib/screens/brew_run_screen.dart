@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
 
 import '../controllers/brew_run_controller.dart';
@@ -25,9 +29,13 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
   // initState — a write during build would mark the tree dirty mid-build.
   late final BrewRunController _controller;
 
+  // Gene - Dec, 21, 2026: attach brew screen so finish sync doesn't drop the live completion view
   @override
   void initState() {
     super.initState();
+    if (widget.controller == null) {
+      BrewSessionService().attachScreen();
+    }
     _controller =
         widget.controller ?? BrewSessionService().obtain(widget.recipe);
   }
@@ -41,11 +49,37 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
   @override
   void dispose() {
     if (widget.controller == null) {
+      BrewSessionService().detachScreen();
       // A running brew survives the pop (the floater offers the way back);
       // an unstarted or finished one has nothing to keep alive.
       BrewSessionService().releaseIfIdle();
     }
     super.dispose();
+  }
+
+  void _confirmExit() {
+    showDialog<void>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Exit Brew?'),
+            content: const Text('Are you sure you want to end this brew?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  BrewSessionService().clear();
+                  Navigator.pop(context);
+                },
+                child: const Text('Exit'),
+              ),
+            ],
+          ),
+    );
   }
 
   // Gene - Oct, 9, 2026: Preserved original build method that hardcoded BrewTheme.themeFor.
@@ -79,6 +113,42 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(widget.recipe.name),
+        // Gene - Dec, 21, 2026: add per-session mute and exit controls matching Activity and Interval screens
+        actions: [
+          SignalBuilder(
+            builder:
+                (_) => IconButton(
+                  icon: Icon(
+                    _controller.isMuted.value
+                        ? CupertinoIcons.speaker_slash_fill
+                        : CupertinoIcons.speaker_2_fill,
+                    color:
+                        _controller.isMuted.value
+                            ? palette.inkSoft
+                            : palette.lead,
+                    size: 20,
+                  ),
+                  tooltip:
+                      _controller.isMuted.value ? 'Enable sound' : 'Mute sound',
+                  onPressed: () {
+                    unawaited(HapticFeedback.selectionClick());
+                    _controller.toggleMute();
+                  },
+                ),
+          ),
+          IconButton(
+            icon: Icon(CupertinoIcons.xmark, color: palette.ink, size: 20),
+            tooltip: 'End brew',
+            onPressed: () {
+              if (_controller.isFinished.value) {
+                Navigator.pop(context);
+              } else {
+                _confirmExit();
+              }
+            },
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       // Gene - Nov, 14, 2026: Wrap SignalBuilder inside LayoutBuilder so all controller signals are read synchronously inside SignalBuilder's tracking scope (original body preserved commented below).
       body: SafeArea(
@@ -91,11 +161,73 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
 
             return SignalBuilder(
               builder: (_) {
+                // Gene - Dec, 21, 2026: show total time and Brew Again / Back to Brews actions
+                // if (_controller.isFinished.value) {
+                //   return Center(
+                //     child: Text(
+                //       'Brew complete',
+                //       style: TextStyle(fontSize: 28, color: palette.ink),
+                //     ),
+                //   );
+                // }
                 if (_controller.isFinished.value) {
+                  final totalSeconds = _controller.recipe.steps.fold<int>(
+                    0,
+                    (sum, step) => sum + step.seconds,
+                  );
                   return Center(
-                    child: Text(
-                      'Brew complete',
-                      style: TextStyle(fontSize: 28, color: palette.ink),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 20,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.coffee,
+                            size: 48,
+                            color: palette.lead,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'Brew complete',
+                            style: TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w600,
+                              color: palette.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${_controller.recipe.name} · ${_clock(Duration(seconds: totalSeconds))} total',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: palette.inkSoft,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: () {
+                                _controller.reset();
+                                _controller.start();
+                              },
+                              child: const Text('Brew Again'),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Back to Brews'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }

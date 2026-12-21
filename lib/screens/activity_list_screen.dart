@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:signals/signals_flutter.dart';
+// Gene - Dec, 21, 2026: tag quick timers with a quick- id prefix
+import 'package:uuid/uuid.dart';
 
 import '../controllers/activity_list_controller.dart';
 import '../models/activity_timer.dart';
@@ -1693,6 +1695,7 @@ class ActivityListScreen extends StatelessWidget {
             ? customTitle.trim()
             : 'Quick Timer';
     final quickSequence = TimerSequence(
+      id: 'quick-${const Uuid().v4()}',
       name: label,
       preparationSeconds: 0,
       defaultLoopEnabled: false,

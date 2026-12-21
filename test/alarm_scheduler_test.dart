@@ -12,6 +12,9 @@ import 'package:activity_timer/models/interval_timer.dart';
 import 'package:activity_timer/models/session_history.dart';
 import 'package:activity_timer/services/alarm_scheduler.dart';
 import 'package:activity_timer/services/cue_player.dart';
+// Gene - Dec, 21, 2026: import foundation for TargetPlatform override on iOS 20-alarm cap test
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 // Gene - Nov, 8, 2026: Added flutter_local_notifications import to verify Android/iOS notification sound and banner details.
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -79,6 +82,8 @@ void main() {
       endTime: DateTime(2026, 1, 1, 8, 3),
       intervalValue: 1,
       intervalType: IntervalType.minute,
+      // Gene - Dec, 21, 2026: one-time window for single-day completion assertions
+      activeDays: const [],
     );
 
     (IntervalRunController, _RecordingScheduler, _Clock) make() {
@@ -350,6 +355,8 @@ void main() {
         intervalValue: 1,
         intervalType: IntervalType.minute,
         alarmSoundName: AlarmSound.siren.name,
+        // Gene - Dec, 21, 2026: one-time schedule so last alarm carries completion flag
+        activeDays: const [],
       );
       final controller = IntervalRunController(
         timer: timer,
@@ -511,6 +518,9 @@ void main() {
     test(
       'LocalNotificationAlarmScheduler caps queued OS alarms to maxPendingPerSession (20)',
       () async {
+        // Test VM defaults to Android (64-alarm cap); verify iOS 20-alarm cap explicitly.
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final now = DateTime(2026, 1, 1, 8, 0, 0);
         final plugin = _MockSchedulingNotificationsPlugin();
         final scheduler = LocalNotificationAlarmScheduler(

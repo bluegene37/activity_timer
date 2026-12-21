@@ -42,6 +42,9 @@ class _PromptRecordingCuePlayer implements CuePlayer, PromptCuePlayer {
   Future<void> playHalfwayWarning() async => halfwayWarnings++;
 
   @override
+  Future<void> playPourWindowEnd() async {}
+
+  @override
   Future<void> dispose() async {}
 }
 
@@ -263,6 +266,8 @@ void main() {
           intervalValue: 1,
           intervalType: IntervalType.hour,
           isPointInTime: true,
+          // Gene - Dec, 21, 2026: one-time alert so completion fires instead of recurring daily
+          activeDays: const [],
         );
 
         final controller = IntervalRunController(
@@ -427,6 +432,8 @@ void main() {
           intervalValue: 1,
           intervalType: IntervalType.hour,
           isPointInTime: true,
+          // Gene - Dec, 21, 2026: one-time alert so completion fires instead of recurring daily
+          activeDays: const [],
         );
 
         final alertCtrl = IntervalRunController(

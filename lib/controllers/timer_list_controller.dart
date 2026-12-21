@@ -6,6 +6,8 @@ import '../models/activity_timer.dart';
 import '../models/interval_phase.dart';
 import '../routes/app_pages.dart';
 import '../routes/app_routes.dart';
+// Gene - Dec, 21, 2026: sync active activity session when steps or loop change
+import '../services/activity_session_service.dart';
 import '../services/database_service.dart';
 import '../services/ui_messenger.dart';
 import '../utils/time_format.dart';
@@ -168,6 +170,7 @@ class TimerListController {
 
         // Routine is already mutated in place, so write it straight back to Hive.
         await _databaseService.updateActivitySequence(sequence.value);
+        ActivitySessionService().refreshIfActive(sequence.value);
       } catch (e) {
         await _reloadSequence();
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -193,6 +196,7 @@ class TimerListController {
         _applyTimers(updatedTimers);
 
         await _databaseService.updateActivitySequence(sequence.value);
+        ActivitySessionService().refreshIfActive(sequence.value);
       } catch (e) {
         await _reloadSequence();
         await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -210,6 +214,7 @@ class TimerListController {
       _applyTimers(updatedTimers);
 
       await _databaseService.updateActivitySequence(sequence.value);
+      ActivitySessionService().refreshIfActive(sequence.value);
     } catch (e) {
       await _reloadSequence();
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -234,6 +239,7 @@ class TimerListController {
 
     try {
       await _databaseService.updateActivitySequence(sequence.value);
+      ActivitySessionService().refreshIfActive(sequence.value);
     } catch (e) {
       await _reloadSequence();
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -262,6 +268,7 @@ class TimerListController {
       await _databaseService.updateActivitySequence(routine);
       // Same instance, so the signal needs telling explicitly.
       sequence.set(routine, force: true);
+      ActivitySessionService().refreshIfActive(routine);
     } catch (e) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       UiMessenger().showMessage(
@@ -277,6 +284,7 @@ class TimerListController {
     try {
       await _databaseService.updateActivitySequence(routine);
       sequence.set(routine, force: true);
+      ActivitySessionService().refreshIfActive(routine);
       UiMessenger().showMessage(
         'Set lead-in to ${seconds}s',
         title: 'Prep Countdown',

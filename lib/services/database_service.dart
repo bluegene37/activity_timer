@@ -1136,6 +1136,79 @@ class DatabaseService {
     } catch (_) {}
   }
 
+  // Gene - Dec, 21, 2026: store last completed activity sequence for cold-start quick timer snooze
+  Future<void> saveLastCompletedActivitySequence(
+    Map<String, dynamic> sequenceJson,
+  ) async {
+    _activeSessionsMemoryCache['last_completed_activity_sequence'] =
+        Map<String, dynamic>.from(sequenceJson);
+    if (_isInFakeAsync) {
+      return;
+    }
+    try {
+      final box = await _activeSessionsBox;
+      await box?.put('last_completed_activity_sequence', sequenceJson);
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> getLastCompletedActivitySequence() async {
+    final cached =
+        _activeSessionsMemoryCache['last_completed_activity_sequence'];
+    if (cached != null) {
+      return Map<String, dynamic>.from(cached);
+    }
+    if (_isInFakeAsync) {
+      return null;
+    }
+    try {
+      final box = await _activeSessionsBox;
+      final raw = box?.get('last_completed_activity_sequence');
+      if (raw is Map) {
+        return Map<String, dynamic>.from(raw);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearLastCompletedActivitySequence() async {
+    _activeSessionsMemoryCache.remove('last_completed_activity_sequence');
+    if (_isInFakeAsync) {
+      return;
+    }
+    try {
+      final box = await _activeSessionsBox;
+      await box?.delete('last_completed_activity_sequence');
+    } catch (_) {}
+  }
+
+  // Gene - Dec, 21, 2026: remember when v3 Android channels are already migrated
+  Future<bool> isAndroidChannelsV3Ready() async {
+    if (_isInFakeAsync) {
+      return false;
+    }
+    try {
+      final box = await _activeSessionsBox;
+      final raw = box?.get('android_channels_v3_ready');
+      return raw is Map && raw['ready'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setAndroidChannelsV3Ready() async {
+    if (_isInFakeAsync) {
+      return;
+    }
+    try {
+      final box = await _activeSessionsBox;
+      await box?.put('android_channels_v3_ready', const <String, dynamic>{
+        'ready': true,
+      });
+    } catch (_) {}
+  }
+
   /// Close all boxes.
   Future<void> closeBoxes() => Hive.close();
 }

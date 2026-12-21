@@ -4,7 +4,8 @@
          alarms after a reboot. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Gene - Dec, 21, 2026: drop USE_EXACT_ALARM to avoid Play Store policy rejections; keep SCHEDULE_EXACT_ALARM -->
+    <!-- <uses-permission android:name="android.permission.USE_EXACT_ALARM" /> -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Gene - Nov, 15, 2026: Added USE_FULL_SCREEN_INTENT permission for lock-screen timer alarm delivery on Android 14+. -->
@@ -26,10 +27,23 @@
              brings the existing running app task to the foreground instead of spawning a
              duplicate MainActivity instance that loses the active floating session while
              leaving alarms running orphaned in the background. -->
+        <!-- Gene - Dec, 21, 2026: allow completion alarms to wake and show over lock screen -->
+        <!--
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"

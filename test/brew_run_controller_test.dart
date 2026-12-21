@@ -174,7 +174,8 @@ void main() {
 
     expect(controller.isFinished.value, isTrue);
     expect(controller.isRunning.value, isFalse);
-    expect(cues.played.length, 2, reason: 'one cue per intermediate boundary');
+    // Gene - Dec, 21, 2026: jumping past the end in one tick plays only completion instead of piling up intermediate cues
+    expect(cues.played, isEmpty);
     expect(
       cues.completedCount,
       1,

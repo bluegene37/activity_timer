@@ -71,11 +71,46 @@ class _MainNavigationState extends State<MainNavigation>
   //     unawaited(BrewSessionService().syncOrRestore());
   //   }
   // }
+  // Gene - Dec, 21, 2026: cancel stale unfired alarms on startup, stop flushing Android alarms on inactive, and catch up missed cues after resume
+  // @override
+  // void initState() {
+  //   super.initState();
+  //   WidgetsBinding.instance.addObserver(this);
+  //   LocalNotificationAlarmScheduler.setAppInForeground(true);
+  // }
+  //
+  // @override
+  // void dispose() {
+  //   LocalNotificationAlarmScheduler.setAppInForeground(false);
+  //   WidgetsBinding.instance.removeObserver(this);
+  //   super.dispose();
+  // }
+  //
+  // @override
+  // void didChangeAppLifecycleState(AppLifecycleState state) {
+  //   if (state == AppLifecycleState.inactive) {
+  //     unawaited(ActivitySessionService().persistActiveSession());
+  //     unawaited(IntervalSessionService().persistActiveSession());
+  //     unawaited(BrewSessionService().persistActiveSession());
+  //     unawaited(LocalNotificationAlarmScheduler.onAppBackgrounded());
+  //   } else if (state == AppLifecycleState.hidden ||
+  //       state == AppLifecycleState.paused) {
+  //     unawaited(ActivitySessionService().onEnterBackground());
+  //     unawaited(IntervalSessionService().onEnterBackground());
+  //     unawaited(BrewSessionService().onEnterBackground());
+  //     unawaited(LocalNotificationAlarmScheduler.onAppBackgrounded());
+  //   } else if (state == AppLifecycleState.resumed) {
+  //     unawaited(LocalNotificationAlarmScheduler.onAppForegrounded());
+  //     unawaited(ActivitySessionService().syncOrRestore());
+  //     unawaited(IntervalSessionService().syncOrRestore());
+  //     unawaited(BrewSessionService().syncOrRestore());
+  //   }
+  // }
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    LocalNotificationAlarmScheduler.setAppInForeground(true);
+    unawaited(LocalNotificationAlarmScheduler.onAppForegrounded());
   }
 
   @override
@@ -91,7 +126,6 @@ class _MainNavigationState extends State<MainNavigation>
       unawaited(ActivitySessionService().persistActiveSession());
       unawaited(IntervalSessionService().persistActiveSession());
       unawaited(BrewSessionService().persistActiveSession());
-      unawaited(LocalNotificationAlarmScheduler.onAppBackgrounded());
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       unawaited(ActivitySessionService().onEnterBackground());
@@ -99,11 +133,31 @@ class _MainNavigationState extends State<MainNavigation>
       unawaited(BrewSessionService().onEnterBackground());
       unawaited(LocalNotificationAlarmScheduler.onAppBackgrounded());
     } else if (state == AppLifecycleState.resumed) {
-      unawaited(LocalNotificationAlarmScheduler.onAppForegrounded());
-      unawaited(ActivitySessionService().syncOrRestore());
-      unawaited(IntervalSessionService().syncOrRestore());
-      unawaited(BrewSessionService().syncOrRestore());
+      unawaited(_handleAppResumed());
     }
+  }
+
+  Future<void> _handleAppResumed() async {
+    await LocalNotificationAlarmScheduler.onAppForegrounded();
+    final playMissedActivity =
+        LocalNotificationAlarmScheduler.consumeUnfiredCancelledOnResume(
+          LocalNotificationAlarmScheduler.activityIdBase,
+        );
+    final playMissedInterval =
+        LocalNotificationAlarmScheduler.consumeUnfiredCancelledOnResume(
+          LocalNotificationAlarmScheduler.intervalIdBase,
+        );
+    final playMissedBrew =
+        LocalNotificationAlarmScheduler.consumeUnfiredCancelledOnResume(
+          LocalNotificationAlarmScheduler.brewIdBase,
+        );
+    await ActivitySessionService().syncOrRestore(
+      playMissedCue: playMissedActivity,
+    );
+    await IntervalSessionService().syncOrRestore(
+      playMissedCue: playMissedInterval,
+    );
+    await BrewSessionService().syncOrRestore(playMissedCue: playMissedBrew);
   }
 
   final List<Widget> _screens = [

@@ -8,13 +8,13 @@ import 'package:signals/signals_flutter.dart';
 
 import '../components/glowing_timer_ring.dart';
 import '../controllers/activity_run_controller.dart';
-// Gene - Nov, 22, 2026: Sync in-screen mute toggle with AppController so SettingsScreen and OS notifications stay synchronized.
-import '../controllers/app_controller.dart';
+// Gene - Dec, 21, 2026: unused after switching mute button to per-session state
+// import '../controllers/app_controller.dart';
 import '../models/activity_timer.dart';
 import '../models/interval_phase.dart';
-import '../models/settings.dart';
+// import '../models/settings.dart';
 import '../services/activity_session_service.dart';
-import '../services/locator.dart';
+// import '../services/locator.dart';
 import '../theme/app_theme.dart';
 import '../utils/time_format.dart';
 
@@ -39,17 +39,22 @@ class _TimerScreenState extends State<TimerScreen> {
   // initState — a write during build would mark the tree dirty mid-build.
   late final ActivityRunController _c;
 
+  // Gene - Dec, 21, 2026: attach run screen so background completion keeps this controller alive for Snooze and Restart
   @override
   void initState() {
     super.initState();
+    if (widget.controller == null) {
+      ActivitySessionService().attachScreen();
+    }
     _c = widget.controller ?? ActivitySessionService().obtain(widget.sequence);
   }
 
-  final _settings = AppSettings();
+  // final _settings = AppSettings();
 
   @override
   void dispose() {
     if (widget.controller == null) {
+      ActivitySessionService().detachScreen();
       // A running routine survives the pop (the floater offers the way
       // back); a completed one has nothing to keep alive.
       ActivitySessionService().releaseIfIdle();
@@ -158,44 +163,62 @@ class _TimerScreenState extends State<TimerScreen> {
               //   },
               //   tooltip: _settings.soundEnabled ? 'Mute sound' : 'Enable sound',
               // ),
+              // Gene - Dec, 21, 2026: mute only this routine instead of global app sound settings
+              // IconButton(
+              //   icon: Icon(
+              //     (locator.isRegistered<AppController>()
+              //             ? locator<AppController>().soundEnabled.value
+              //             : _settings.soundEnabled)
+              //         ? CupertinoIcons.speaker_2_fill
+              //         : CupertinoIcons.speaker_slash_fill,
+              //     color:
+              //         (locator.isRegistered<AppController>()
+              //                 ? locator<AppController>().soundEnabled.value
+              //                 : _settings.soundEnabled)
+              //             ? colorScheme.primary
+              //             : colorScheme.onSurfaceVariant,
+              //     size: 20,
+              //   ),
+              //   onPressed: () async {
+              //     unawaited(HapticFeedback.selectionClick());
+              //     final hasApp = locator.isRegistered<AppController>();
+              //     final current =
+              //         hasApp
+              //             ? locator<AppController>().soundEnabled.value
+              //             : _settings.soundEnabled;
+              //     final next = !current;
+              //     if (hasApp) {
+              //       await locator<AppController>().setSoundEnabled(next);
+              //     } else {
+              //       await _settings.setSoundEnabled(next);
+              //     }
+              //     if (mounted) {
+              //       setState(() {});
+              //     }
+              //   },
+              //   tooltip:
+              //       (locator.isRegistered<AppController>()
+              //               ? locator<AppController>().soundEnabled.value
+              //               : _settings.soundEnabled)
+              //           ? 'Mute sound'
+              //           : 'Enable sound',
+              // ),
               IconButton(
                 icon: Icon(
-                  (locator.isRegistered<AppController>()
-                          ? locator<AppController>().soundEnabled.value
-                          : _settings.soundEnabled)
-                      ? CupertinoIcons.speaker_2_fill
-                      : CupertinoIcons.speaker_slash_fill,
+                  _c.isMuted.value
+                      ? CupertinoIcons.speaker_slash_fill
+                      : CupertinoIcons.speaker_2_fill,
                   color:
-                      (locator.isRegistered<AppController>()
-                              ? locator<AppController>().soundEnabled.value
-                              : _settings.soundEnabled)
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+                      _c.isMuted.value
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.primary,
                   size: 20,
                 ),
-                onPressed: () async {
+                onPressed: () {
                   unawaited(HapticFeedback.selectionClick());
-                  final hasApp = locator.isRegistered<AppController>();
-                  final current =
-                      hasApp
-                          ? locator<AppController>().soundEnabled.value
-                          : _settings.soundEnabled;
-                  final next = !current;
-                  if (hasApp) {
-                    await locator<AppController>().setSoundEnabled(next);
-                  } else {
-                    await _settings.setSoundEnabled(next);
-                  }
-                  if (mounted) {
-                    setState(() {});
-                  }
+                  _c.toggleMute();
                 },
-                tooltip:
-                    (locator.isRegistered<AppController>()
-                            ? locator<AppController>().soundEnabled.value
-                            : _settings.soundEnabled)
-                        ? 'Mute sound'
-                        : 'Enable sound',
+                tooltip: _c.isMuted.value ? 'Enable sound' : 'Mute sound',
               ),
               IconButton(
                 icon: Icon(
@@ -893,10 +916,16 @@ class _TimerScreenState extends State<TimerScreen> {
                             IconButton(
                               tooltip: 'Previous step',
                               icon: const Icon(Icons.skip_previous),
-                              onPressed: () {
-                                unawaited(HapticFeedback.selectionClick());
-                                _c.goToPrevious();
-                              },
+                              onPressed:
+                                  (_c.isPreparing.value ||
+                                          _c.currentIndex.value == 0)
+                                      ? null
+                                      : () {
+                                        unawaited(
+                                          HapticFeedback.selectionClick(),
+                                        );
+                                        _c.goToPrevious();
+                                      },
                               iconSize: 28,
                               color: colorScheme.onSurfaceVariant,
                               style: IconButton.styleFrom(
@@ -1250,10 +1279,14 @@ class _TimerScreenState extends State<TimerScreen> {
                         IconButton(
                           tooltip: 'Previous step',
                           icon: const Icon(Icons.skip_previous),
-                          onPressed: () {
-                            unawaited(HapticFeedback.selectionClick());
-                            _c.goToPrevious();
-                          },
+                          onPressed:
+                              (_c.isPreparing.value ||
+                                      _c.currentIndex.value == 0)
+                                  ? null
+                                  : () {
+                                    unawaited(HapticFeedback.selectionClick());
+                                    _c.goToPrevious();
+                                  },
                           iconSize: 26,
                         ),
                         FloatingActionButton(

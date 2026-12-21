@@ -2,6 +2,8 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+// Gene - Dec, 21, 2026: check TargetPlatform for iOS silent-switch note
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
@@ -557,7 +559,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            'Play sound when timer completes',
+                                            'Play sound for step transitions and completed timers',
                                             style: textTheme.bodySmall,
                                           ),
                                         ],
@@ -737,7 +739,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            'Short ticks on the final 3 seconds',
+                                            'Short ticks on final 3s of foreground activity steps',
                                             style: textTheme.bodySmall,
                                           ),
                                         ],
@@ -834,7 +836,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            'Gentle chime at the midpoint of steps',
+                                            'Gentle chime at midpoint of foreground activity steps',
                                             style: textTheme.bodySmall,
                                           ),
                                         ],
@@ -926,13 +928,45 @@ class _SettingsScreenState extends State<SettingsScreen>
                           final status = controller.notificationStatus.value;
                           final String subtitleText;
                           final Color? indicatorColor;
+                          // Gene - Dec, 21, 2026: show specific iOS alert/sound/provisional and Android full-screen intent states
+                          // if (status.notificationsEnabled == false) {
+                          //   subtitleText =
+                          //       'Disabled — tap to enable timer alerts';
+                          //   indicatorColor = colorScheme.error;
+                          // } else if (status.exactAlarmsEnabled == false) {
+                          //   subtitleText =
+                          //       'Exact alarms off — tap to allow precise timing';
+                          //   indicatorColor = Colors.orange.shade700;
+                          // } else if (status.notificationsEnabled == true) {
+                          //   subtitleText =
+                          //       'Allowed for background timer alerts';
+                          //   indicatorColor = Colors.green.shade600;
+                          // } else {
+                          //   subtitleText =
+                          //       'Manage system notification settings';
+                          //   indicatorColor = null;
+                          // }
                           if (status.notificationsEnabled == false) {
                             subtitleText =
-                                'Disabled — tap to enable timer alerts';
+                                status.iosAlertsEnabled == false
+                                    ? 'Alerts off in Settings — tap to enable timer alerts'
+                                    : 'Disabled — tap to enable timer alerts';
                             indicatorColor = colorScheme.error;
+                          } else if (status.iosProvisionalOnly == true) {
+                            subtitleText =
+                                'Quiet delivery only — tap to allow alerts and sounds';
+                            indicatorColor = Colors.orange.shade700;
+                          } else if (status.iosSoundsEnabled == false) {
+                            subtitleText =
+                                'Sounds off in Settings — tap to enable alert audio';
+                            indicatorColor = Colors.orange.shade700;
                           } else if (status.exactAlarmsEnabled == false) {
                             subtitleText =
                                 'Exact alarms off — tap to allow precise timing';
+                            indicatorColor = Colors.orange.shade700;
+                          } else if (status.fullScreenIntentEnabled == false) {
+                            subtitleText =
+                                'Full-screen alerts off — tap to allow lock-screen alarms';
                             indicatorColor = Colors.orange.shade700;
                           } else if (status.notificationsEnabled == true) {
                             subtitleText =
@@ -998,6 +1032,24 @@ class _SettingsScreenState extends State<SettingsScreen>
                           );
                         },
                       ),
+                      if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                        Divider(
+                          height: 1,
+                          color: AppTheme.separator(isDark: isDark),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 10,
+                          ),
+                          child: Text(
+                            'Note: background iOS alerts follow your Silent switch and Focus mode settings.',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

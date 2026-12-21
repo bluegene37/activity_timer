@@ -73,9 +73,13 @@ Future<void> main() async {
         launchDetails,
       );
 
+  // Gene - Dec, 21, 2026: mark app foregrounded before cold-start restore so Android skips redundant OS alarms
+  LocalNotificationAlarmScheduler.setAppInForeground(true);
+
   await ActivitySessionService().restoreSessionIfActive();
   await IntervalSessionService().restoreSessionIfActive();
   await BrewSessionService().restoreSessionIfActive();
+  await IntervalSessionService().syncAllArmedTimers();
 
   if (!handledLaunchAction &&
       (launchDetails?.didNotificationLaunchApp ?? false)) {

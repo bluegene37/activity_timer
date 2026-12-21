@@ -36,6 +36,20 @@ class ActivitySessionService {
   Future<ActivityRunController?>? _restoreInFlight;
   // Gene - Nov, 22, 2026: Keep recently completed sequence so Snooze 5m on delivered notification works even after completion cleanup.
   TimerSequence? _lastCompletedSequence;
+  // Gene - Dec, 21, 2026: track mounted run screens so background completion doesn't dispose a visible controller
+  int _attachedScreens = 0;
+
+  bool get hasAttachedScreen => _attachedScreens > 0;
+
+  void attachScreen() {
+    _attachedScreens++;
+  }
+
+  void detachScreen() {
+    if (_attachedScreens > 0) {
+      _attachedScreens--;
+    }
+  }
 
   /// True while a routine is running or paused mid-way — exactly the window
   /// in which the floater should be visible. A routine starts the moment it
@@ -208,12 +222,19 @@ class ActivitySessionService {
     }
   }
 
+  // Gene - Dec, 21, 2026: persist last completed sequence for Quick Timer cold-start snooze
   void clear({bool preserveSnoozeFallback = false}) {
     final current = active.value;
     if (preserveSnoozeFallback && current != null) {
       _lastCompletedSequence = current.sequence;
+      unawaited(
+        DatabaseService().saveLastCompletedActivitySequence(
+          current.sequence.toJson(),
+        ),
+      );
     } else if (!preserveSnoozeFallback) {
       _lastCompletedSequence = null;
+      unawaited(DatabaseService().clearLastCompletedActivitySequence());
     }
     if (current != null) {
       current.onClose();
@@ -231,6 +252,44 @@ class ActivitySessionService {
     _restoreInFlight = null;
     setAfterBuild(active, null);
     unawaited(DatabaseService().clearActiveActivitySession());
+  }
+
+  // Gene - Dec, 21, 2026: keep live routine synced when edited from list or detail screens
+  void refreshIfActive(TimerSequence updated) {
+    final current = active.value;
+    if (current != null && current.sequence.id == updated.id) {
+      current.refreshFromSequence(updated: updated);
+    }
+  }
+
+  Future<TimerSequence?> resolveSequenceForNavigation({
+    String? sequenceId,
+    DatabaseService? databaseService,
+  }) async {
+    final current = active.value;
+    if (current != null &&
+        (sequenceId == null || current.sequence.id == sequenceId)) {
+      return current.sequence;
+    }
+    if (_lastCompletedSequence != null &&
+        (sequenceId == null || _lastCompletedSequence!.id == sequenceId)) {
+      return _lastCompletedSequence;
+    }
+    final db = databaseService ?? DatabaseService();
+    if (sequenceId != null) {
+      final fromDb = await db.getActivitySequence(sequenceId);
+      if (fromDb != null) {
+        return fromDb;
+      }
+    }
+    final savedJson = await db.getLastCompletedActivitySequence();
+    if (savedJson != null) {
+      final restored = TimerSequence.fromJson(savedJson);
+      if (sequenceId == null || restored.id == sequenceId) {
+        return restored;
+      }
+    }
+    return null;
   }
 
   /// Drops the in-memory controller while preserving the persisted Hive
@@ -288,16 +347,29 @@ class ActivitySessionService {
   //     clock: clock ?? _lastClock,
   //   );
   // }
+  // Gene - Dec, 21, 2026: keep completed controller alive while a run screen is attached or tapped from a notification
   Future<ActivityRunController?> syncOrRestore({
     DatabaseService? databaseService,
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
     DateTime Function()? clock,
+    bool playMissedCue = false,
+    bool keepCompletedForNavigation = false,
   }) async {
     final current = active.value;
     if (current != null) {
-      current.syncWithClock();
+      current.syncWithClock(playCueOnCatchUp: playMissedCue);
       if (current.isCompleted.value) {
+        _lastCompletedSequence = current.sequence;
+        unawaited(
+          DatabaseService().saveLastCompletedActivitySequence(
+            current.sequence.toJson(),
+          ),
+        );
+        unawaited(DatabaseService().clearActiveActivitySession());
+        if (hasAttachedScreen || keepCompletedForNavigation) {
+          return current;
+        }
         clear(preserveSnoozeFallback: true);
         return null;
       }
@@ -403,10 +475,14 @@ class ActivitySessionService {
       savedActiveStepDurationMs:
           (data['activeStepDurationMs'] as num?)?.toInt(),
       savedPrepDurationMs: (data['prepDurationMs'] as num?)?.toInt(),
+      savedIsMuted: data['isMuted'] as bool? ?? false,
     );
 
     if (controller.isCompleted.value) {
       _lastCompletedSequence = sequence;
+      unawaited(
+        db.saveLastCompletedActivitySequence(sequence.toJson()),
+      );
       controller.onClose();
       await db.clearActiveActivitySession();
       return null;
@@ -500,6 +576,16 @@ class ActivitySessionService {
             : null;
     if (sequence == null && sequenceId != null) {
       sequence = await db.getActivitySequence(sequenceId);
+    }
+    // Gene - Dec, 21, 2026: recover Quick Timer after process kill using persisted completed snapshot
+    if (sequence == null) {
+      final lastJson = await db.getLastCompletedActivitySequence();
+      if (lastJson != null) {
+        final candidate = TimerSequence.fromJson(lastJson);
+        if (sequenceId == null || candidate.id == sequenceId) {
+          sequence = candidate;
+        }
+      }
     }
     if (sequence == null) {
       return null;

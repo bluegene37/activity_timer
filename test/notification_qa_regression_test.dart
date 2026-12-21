@@ -51,6 +51,9 @@ class _SilentCuePlayer implements CuePlayer, PromptCuePlayer {
   Future<void> playHalfwayWarning() async {}
 
   @override
+  Future<void> playPourWindowEnd() async {}
+
+  @override
   Future<void> dispose() async {}
 }
 
@@ -583,6 +586,8 @@ void main() {
           intervalValue: 30,
           intervalType: IntervalType.minute,
           isActive: true,
+          // Gene - Dec, 21, 2026: one-time schedule so test checks completion instead of daily rollover
+          activeDays: const [],
         );
         await db.createIntervalTimer(timer);
 
@@ -964,14 +969,17 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 50));
 
+        // Gene - Dec, 21, 2026: mute button now toggles only this session without touching global sound settings
         await tester.tap(find.byTooltip('Mute sound'));
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(locator<AppController>().soundEnabled.value, isFalse);
-        expect(AppSettings().soundEnabled, isFalse);
+        expect(actCtrl.isMuted.value, isTrue);
+        expect(locator<AppController>().soundEnabled.value, isTrue);
+        expect(AppSettings().soundEnabled, isTrue);
         expect(scheduler.scheduleCalls, greaterThan(initialSchedules));
+        expect(scheduler.lastScheduled.every((a) => a.muted), isTrue);
 
-        // Now verify IntervalTimerScreen un-mutes via AppController too.
+        // Now verify IntervalTimerScreen toggles only its own mute flag too.
         final timer = IntervalTimer(
           id: 'mute-int',
           name: 'Interval Mute',
@@ -996,12 +1004,18 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 50));
 
-        await tester.tap(find.byTooltip('Enable sound'));
+        await tester.tap(find.byTooltip('Mute sound'));
         await tester.pump(const Duration(milliseconds: 50));
 
+        expect(intCtrl.isMuted.value, isTrue);
         expect(locator<AppController>().soundEnabled.value, isTrue);
         expect(AppSettings().soundEnabled, isTrue);
         expect(intScheduler.scheduleCalls, greaterThan(intInitial));
+        expect(intScheduler.lastScheduled.every((a) => a.muted), isTrue);
+
+        await tester.tap(find.byTooltip('Enable sound'));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(intCtrl.isMuted.value, isFalse);
 
         ActivitySessionService().clear();
         IntervalSessionService().clear();
@@ -1030,7 +1044,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
 
         // Tap End Time selector button to open time picker.
-        final endFinder = find.text('1:00 AM');
+        // Gene - Dec, 21, 2026: midnight-wrapped end time displays (+1 day) indicator
+        final endFinder = find.text('1:00 AM (+1 day)');
         expect(endFinder, findsOneWidget);
         await tester.tap(endFinder);
         await tester.pump(const Duration(milliseconds: 300));

@@ -56,6 +56,9 @@ class _SilentCuePlayer implements CuePlayer, PromptCuePlayer {
   Future<void> playHalfwayWarning() async {}
 
   @override
+  Future<void> playPourWindowEnd() async {}
+
+  @override
   Future<void> dispose() async {}
 }
 
@@ -365,6 +368,8 @@ void main() {
           intervalType: IntervalType.minute,
           isPointInTime: true,
           isActive: true,
+          // Gene - Dec, 21, 2026: one-time alert so completion disarms isActive
+          activeDays: const [],
         );
         await DatabaseService().createIntervalTimer(baseTimer);
         final listCtrl = locator<IntervalTimerController>();

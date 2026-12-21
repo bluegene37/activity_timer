@@ -32,6 +32,8 @@ IntervalTimer timer({String name = 'Stretch'}) {
     endTime: now.add(const Duration(minutes: 10)),
     intervalValue: 1,
     intervalType: IntervalType.minute,
+    // Gene - Dec, 21, 2026: one-time window so skipToNext loop reaches completion
+    activeDays: const [],
   );
 }
 

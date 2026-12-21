@@ -1,3 +1,5 @@
+// Gene - Dec, 21, 2026: import AVFoundation to deactivate audio session after cues finish
+import AVFoundation
 import Flutter
 import UIKit
 import UserNotifications
@@ -97,6 +99,30 @@ import flutter_local_notifications
             result(success)
           }
         }
+      // Gene - Dec, 21, 2026: un-duck other apps after cue playback and check bundled wav files
+      case "deactivateAudioSession":
+        do {
+          try AVAudioSession.sharedInstance().setActive(
+            false,
+            options: .notifyOthersOnDeactivation
+          )
+          result(true)
+        } catch {
+          result(false)
+        }
+      case "hasBundledSound":
+        guard
+          let args = call.arguments as? [String: Any],
+          let fileName = args["fileName"] as? String,
+          !fileName.isEmpty
+        else {
+          result(false)
+          return
+        }
+        let nsName = fileName as NSString
+        let base = nsName.deletingPathExtension
+        let ext = nsName.pathExtension
+        result(Bundle.main.path(forResource: base, ofType: ext) != nil)
       default:
         result(FlutterMethodNotImplemented)
       }

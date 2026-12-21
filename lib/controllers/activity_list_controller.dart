@@ -352,6 +352,8 @@ class ActivityListController {
     try {
       await _databaseService.updateActivitySequence(updatedSequence);
       sequences[index] = updatedSequence;
+      // Gene - Dec, 21, 2026: sync edits into the live activity session
+      ActivitySessionService().refreshIfActive(updatedSequence);
     } catch (e) {
       UiMessenger().showMessage(
         'Failed to update activity: $e',
@@ -410,6 +412,7 @@ class ActivityListController {
       await _databaseService.updateActivitySequence(sequence);
       // Same object, but the assignment is what tells the signal to rebuild.
       sequences[index] = sequence;
+      ActivitySessionService().refreshIfActive(sequence);
     } catch (e) {
       UiMessenger().showMessage(
         'Failed to update loop setting: $e',

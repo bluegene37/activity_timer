@@ -9,13 +9,13 @@ import 'package:intl/intl.dart';
 import 'package:signals/signals_flutter.dart';
 
 import '../components/glowing_timer_ring.dart';
-// Gene - Nov, 22, 2026: Sync in-screen mute toggle with AppController so SettingsScreen and OS notifications stay synchronized.
-import '../controllers/app_controller.dart';
+// Gene - Dec, 21, 2026: unused after switching mute button to per-session state
+// import '../controllers/app_controller.dart';
 import '../controllers/interval_run_controller.dart';
 import '../models/interval_timer.dart';
-import '../models/settings.dart';
+// import '../models/settings.dart';
 import '../services/interval_session_service.dart';
-import '../services/locator.dart';
+// import '../services/locator.dart';
 import '../theme/app_theme.dart';
 
 class IntervalTimerScreen extends StatefulWidget {
@@ -39,13 +39,17 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
   // initState — a write during build would mark the tree dirty mid-build.
   late final IntervalRunController _c;
 
+  // Gene - Dec, 21, 2026: attach run screen so background completion keeps this controller alive
   @override
   void initState() {
     super.initState();
+    if (widget.controller == null) {
+      IntervalSessionService().attachScreen();
+    }
     _c = widget.controller ?? IntervalSessionService().obtain(widget.timer);
   }
 
-  final _settings = AppSettings();
+  // final _settings = AppSettings();
 
   // Gene - Nov, 16, 2026: Prevent low-progress lightness boost from washing out the ring color in Light Mode.
   // Color _getTimerColor(double progress, ColorScheme colorScheme) {
@@ -66,6 +70,7 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
   @override
   void dispose() {
     if (widget.controller == null) {
+      IntervalSessionService().detachScreen();
       // A running schedule survives the pop (the floater offers the way
       // back); a completed one has nothing to keep alive.
       IntervalSessionService().releaseIfIdle();
@@ -147,44 +152,62 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                 //   tooltip:
                 //       _settings.soundEnabled ? 'Mute sound' : 'Enable sound',
                 // ),
+                // Gene - Dec, 21, 2026: mute only this interval schedule instead of global sound settings
+                // IconButton(
+                //   icon: Icon(
+                //     (locator.isRegistered<AppController>()
+                //             ? locator<AppController>().soundEnabled.value
+                //             : _settings.soundEnabled)
+                //         ? CupertinoIcons.speaker_2_fill
+                //         : CupertinoIcons.speaker_slash_fill,
+                //     color:
+                //         (locator.isRegistered<AppController>()
+                //                 ? locator<AppController>().soundEnabled.value
+                //                 : _settings.soundEnabled)
+                //             ? colorScheme.primary
+                //             : colorScheme.onSurfaceVariant,
+                //     size: 20,
+                //   ),
+                //   onPressed: () async {
+                //     unawaited(HapticFeedback.selectionClick());
+                //     final hasApp = locator.isRegistered<AppController>();
+                //     final current =
+                //         hasApp
+                //             ? locator<AppController>().soundEnabled.value
+                //             : _settings.soundEnabled;
+                //     final next = !current;
+                //     if (hasApp) {
+                //       await locator<AppController>().setSoundEnabled(next);
+                //     } else {
+                //       await _settings.setSoundEnabled(next);
+                //     }
+                //     if (mounted) {
+                //       setState(() {});
+                //     }
+                //   },
+                //   tooltip:
+                //       (locator.isRegistered<AppController>()
+                //               ? locator<AppController>().soundEnabled.value
+                //               : _settings.soundEnabled)
+                //           ? 'Mute sound'
+                //           : 'Enable sound',
+                // ),
                 IconButton(
                   icon: Icon(
-                    (locator.isRegistered<AppController>()
-                            ? locator<AppController>().soundEnabled.value
-                            : _settings.soundEnabled)
-                        ? CupertinoIcons.speaker_2_fill
-                        : CupertinoIcons.speaker_slash_fill,
+                    _c.isMuted.value
+                        ? CupertinoIcons.speaker_slash_fill
+                        : CupertinoIcons.speaker_2_fill,
                     color:
-                        (locator.isRegistered<AppController>()
-                                ? locator<AppController>().soundEnabled.value
-                                : _settings.soundEnabled)
-                            ? colorScheme.primary
-                            : colorScheme.onSurfaceVariant,
+                        _c.isMuted.value
+                            ? colorScheme.onSurfaceVariant
+                            : colorScheme.primary,
                     size: 20,
                   ),
-                  onPressed: () async {
+                  onPressed: () {
                     unawaited(HapticFeedback.selectionClick());
-                    final hasApp = locator.isRegistered<AppController>();
-                    final current =
-                        hasApp
-                            ? locator<AppController>().soundEnabled.value
-                            : _settings.soundEnabled;
-                    final next = !current;
-                    if (hasApp) {
-                      await locator<AppController>().setSoundEnabled(next);
-                    } else {
-                      await _settings.setSoundEnabled(next);
-                    }
-                    if (mounted) {
-                      setState(() {});
-                    }
+                    _c.toggleMute();
                   },
-                  tooltip:
-                      (locator.isRegistered<AppController>()
-                              ? locator<AppController>().soundEnabled.value
-                              : _settings.soundEnabled)
-                          ? 'Mute sound'
-                          : 'Enable sound',
+                  tooltip: _c.isMuted.value ? 'Enable sound' : 'Mute sound',
                 ),
                 IconButton(
                   icon: Icon(

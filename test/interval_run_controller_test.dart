@@ -36,6 +36,8 @@ IntervalTimer minuteTimer(DateTime day) => IntervalTimer(
   endTime: DateTime(day.year, day.month, day.day, 8, 3),
   intervalValue: 1,
   intervalType: IntervalType.minute,
+  // Gene - Dec, 21, 2026: one-time window so existing completion tests finish after 08:03
+  activeDays: const [],
 );
 
 void main() {
@@ -155,10 +157,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(cues.played, isEmpty, reason: 'paused: no ticks, no cues');
 
+    // Gene - Dec, 21, 2026: resuming after pause skips missed alarms silently instead of replaying stale cues
     controller.toggle();
     expect(controller.isRunning.value, isTrue);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(cues.played, [AlarmSound.beep], reason: 'resumed ticker catches up');
+    expect(cues.played, isEmpty, reason: 'missed alarms while paused are skipped');
+    expect(controller.currentAlarmIndex.value, 2);
 
     controller.onClose();
   });

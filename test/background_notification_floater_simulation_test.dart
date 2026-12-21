@@ -145,10 +145,17 @@ void main() {
 
   /// Simulates the user tapping a delivered OS notification in the system tray
   /// and bringing the app back to the foreground (`hidden` -> `inactive` -> `resumed`).
+  // Gene - Dec, 21, 2026: transition lifecycle to resumed before delivering tap callback to match real OS order
   Future<void> tapNotificationAndOpenApp(
     WidgetTester tester,
     ScheduledAlarm notification,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
     LocalNotificationAlarmScheduler.onNotificationTapped(
       NotificationResponse(
         notificationResponseType: NotificationResponseType.selectedNotification,
@@ -156,11 +163,6 @@ void main() {
         payload: notification.payload,
       ),
     );
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-    await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await settle(tester);
   }
 
@@ -220,7 +222,13 @@ void main() {
       // 4. User clicks the notification to open the app.
       await tapNotificationAndOpenApp(tester, step1Notification);
 
-      // 5. App opens with the running floating pill visible and caught up to Step 2.
+      // Gene - Dec, 21, 2026: notification tap now opens TimerScreen; minimizing shows the caught-up floater
+      expect(find.text('remaining'), findsOneWidget);
+      expect(find.text('Cobra Stretch'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
+
+      // 5. Minimizing returns to the running floating pill caught up to Step 2.
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
       expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:15'), findsOneWidget);
@@ -232,7 +240,7 @@ void main() {
   );
 
   testWidgets(
-    'Activity run on full TimerScreen: hide app in background -> notification appears -> click notification -> surfaces MainNavigation with running activity-floater showing',
+    'Activity run on full TimerScreen: hide app in background -> notification appears -> click notification -> stays on TimerScreen and minimize shows floater',
     (tester) async {
       await pumpApp(tester);
 
@@ -264,11 +272,17 @@ void main() {
       // Click the notification and resume the app.
       await tapNotificationAndOpenApp(tester, appeared.first);
 
-      // Verify MainNavigation is surfaced and the running floating pill is visible.
+      // Stays on TimerScreen without pushing a duplicate route.
+      expect(find.text('remaining'), findsOneWidget);
+      expect(find.text('Cobra Stretch'), findsOneWidget);
+      expect(session.hasSessionInProgress, isTrue);
+
+      // Minimizing reveals the caught-up floating pill.
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
       expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:15'), findsOneWidget);
-      expect(session.hasSessionInProgress, isTrue);
 
       // Tapping the floating pill still expands the full TimerScreen on demand.
       await tester.tap(find.byKey(const Key('activity-floater')));
@@ -311,9 +325,13 @@ void main() {
       // User clicks the notification to reopen the app.
       await tapNotificationAndOpenApp(tester, appeared.first);
 
-      // Session is restored from Hive and the running floating pill is showing!
+      // Session is restored from Hive and TimerScreen opens directly.
       expect(session.active.value, isNotNull);
       expect(session.hasSessionInProgress, isTrue);
+      expect(find.text('remaining'), findsOneWidget);
+      expect(find.text('Cobra Stretch'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
       expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:15'), findsOneWidget);
@@ -366,8 +384,11 @@ void main() {
       // 4. User clicks the alert notification to open the app.
       await tapNotificationAndOpenApp(tester, alertNotification);
 
-      // 5. App opens with the running interval-floater visible and advanced to alarm 3 of 5!
+      // 5. Opens IntervalTimerScreen directly; minimizing shows the caught-up floater.
       expect(session.hasSessionInProgress, isTrue);
+      expect(find.text('till next alarm'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('interval-floater')), findsOneWidget);
       expect(find.text('Hydration Alert · alarm 3 of 5'), findsOneWidget);
 
@@ -434,8 +455,12 @@ void main() {
       // 4. User clicks the brew notification to open the app.
       await tapNotificationAndOpenApp(tester, brewNotification);
 
-      // 5. App opens with the running brew-floater visible on Step 2 (Main pour · pour to 320g)!
+      // 5. Opens BrewRunScreen directly; minimizing shows the caught-up floater.
       expect(session.hasBrewInProgress, isTrue);
+      expect(find.text('Main pour'), findsOneWidget);
+      expect(find.text('pour to 320g'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('brew-floater')), findsOneWidget);
       expect(find.text('Main pour · pour to 320g'), findsOneWidget);
       expect(find.text('1:50'), findsOneWidget);
@@ -495,8 +520,12 @@ void main() {
       // 4. User clicks the notification to open the app.
       await tapNotificationAndOpenApp(tester, appeared.last);
 
-      // 5. App opens with the running activity-floater showing Step 2 (Active Rest, 0:10 left).
+      // 5. Opens TimerScreen directly; minimizing shows Step 2 on the floater.
       expect(session.hasSessionInProgress, isTrue);
+      expect(find.text('remaining'), findsOneWidget);
+      expect(find.text('Active Rest'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
       expect(find.text('Tabata Sprint · Active Rest'), findsOneWidget);
       expect(find.text('0:10'), findsOneWidget);
@@ -546,10 +575,13 @@ void main() {
       // Click the notification to open the app.
       await tapNotificationAndOpenApp(tester, appeared.first);
 
-      // MainNavigation is surfaced with the running interval-floater showing alarm 3 of 5.
+      // Stays on IntervalTimerScreen; minimizing shows the caught-up floater.
+      expect(find.text('till next alarm'), findsOneWidget);
+      expect(session.hasSessionInProgress, isTrue);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('interval-floater')), findsOneWidget);
       expect(find.text('Posture Check · alarm 3 of 5'), findsOneWidget);
-      expect(session.hasSessionInProgress, isTrue);
 
       session.clear();
       await settle(tester);
@@ -608,8 +640,11 @@ void main() {
       // Now user taps the notification toast to open the app.
       await tapNotificationAndOpenApp(tester, appeared.first);
 
-      // Floater is visible on Step 2 (Cobra Stretch, 0:19 remaining) and
-      // live ticking has resumed.
+      // Opens TimerScreen caught up to Step 2; minimizing shows the live-ticking floater.
+      expect(find.text('remaining'), findsOneWidget);
+      expect(find.text('Cobra Stretch'), findsOneWidget);
+      await tester.tap(find.byTooltip('Minimize'));
+      await settle(tester);
       expect(find.byKey(const Key('activity-floater')), findsOneWidget);
       expect(find.text('Morning Mobility · Cobra Stretch'), findsOneWidget);
       expect(find.text('0:19'), findsOneWidget);
