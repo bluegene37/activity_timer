@@ -5,6 +5,25 @@ All notable changes to **Activity Timer** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+<!-- Gene - Dec, 21, 2026: add 1.0.6 release notes -->
+## [1.0.6] - 2026-12-21
+
+### Added
+- **Settings Developer Link**:
+  - Tapping the Developer row in Settings now opens `genexis.dev` in the default browser, with a fallback message if the link fails to open.
+- **Alert Permission Checks**:
+  - Added in-app guidance for iOS and Android notification permissions, an Android exact-alarm settings shortcut, and an Android battery optimization prompt.
+- **iOS CI Entitlement Check**:
+  - Added a build-time check for TestFlight and release workflows that strips the Time Sensitive Notifications entitlement only when the provisioning profile does not include it yet, so builds still sign cleanly until the profile is updated.
+
+### Fixed
+- **Alert Scheduling and Notification Handling**:
+  - Fixed iOS and Android background notification scheduling, timezone handling, notification sound channels, and snooze or dismiss action callbacks across routines, intervals, and coffee brew timers.
+- **Interval Recurrence and Duplicates**:
+  - Fixed interval recurrence rollover, one-time alert disarming, duplicate alert firing, and foreground versus background alert suppression.
+- **Run Screen Lifecycle and Audio**:
+  - Fixed run-screen recovery after backgrounding or resuming the app, along with wake-lock and audio focus handling.
+
 <!-- Gene - Dec, 6, 2026: add 1.0.5 release notes and move Dec 6 entries from 1.0.4 -->
 ## [1.0.5] - 2026-12-06
 

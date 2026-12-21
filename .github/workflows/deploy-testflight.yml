@@ -108,6 +108,13 @@ jobs:
           echo "profile_name=$PROFILE_NAME" >> "$GITHUB_ENV"
           echo "team_id=$TEAM_ID" >> "$GITHUB_ENV"
 
+      # Gene - Dec, 21, 2026: strip time-sensitive entitlement in CI if the provisioning profile does not include it yet
+      - name: Sync iOS Entitlements With Provisioning Profile
+        run: |
+          python3 scripts/ios_sync_entitlements.py \
+            --profile "$RUNNER_TEMP/profile.mobileprovision" \
+            --entitlements ios/Runner/Runner.entitlements
+
       # Gene - Dec, 2, 2026: Switched deprecated app-store export method to app-store-connect, read teamID from extracted env var, and stopped printing plist containing Team ID to CI logs.
       - name: Generate ExportOptions.plist
         run: |

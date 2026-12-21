@@ -21,7 +21,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # version: 1.0.4+6
 # Gene - Dec, 6, 2026: bump to 1.0.5+8 since iOS 1.0.4 is already live on the App Store
 # version: 1.0.4+7
-version: 1.0.5+8
+# Gene - Dec, 21, 2026: bump to 1.0.6+9 since iOS 1.0.5 is live on the App Store
+# version: 1.0.5+8
+version: 1.0.6+9
 
 environment:
   sdk: ^3.7.0

@@ -83,7 +83,9 @@ void main() {
     // Gene - Nov 6, 2026: Updated version expectation to 1.0.4 for release
     // Gene - Dec, 6, 2026: expect 1.0.5 in about section
     // expect(find.text('1.0.4'), findsOneWidget);
-    expect(find.text('1.0.5'), findsOneWidget);
+    // Gene - Dec, 21, 2026: expect 1.0.6 in about section
+    // expect(find.text('1.0.5'), findsOneWidget);
+    expect(find.text('1.0.6'), findsOneWidget);
     expect(find.text('Developer'), findsOneWidget);
     expect(find.text('genexis.dev'), findsOneWidget);
 
