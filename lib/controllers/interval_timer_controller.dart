@@ -173,4 +173,20 @@ class IntervalTimerController {
       );
     }
   }
+
+  // Gene - Dec, 22, 2026: stop a running or armed interval timer from the list card
+  Future<void> stopIntervalTimer(IntervalTimer timer) async {
+    try {
+      timer.isActive = false;
+      timer.updatedAt = DateTime.now();
+      intervalTimers.set(List<IntervalTimer>.of(intervalTimers), force: true);
+      await IntervalSessionService().disarmTimer(timer.id);
+      await _databaseService.updateIntervalTimer(timer);
+    } catch (e) {
+      UiMessenger().showMessage(
+        'Failed to stop interval timer: $e',
+        title: 'Error',
+      );
+    }
+  }
 }

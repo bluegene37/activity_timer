@@ -302,12 +302,27 @@ class IntervalSessionService {
     if (current != null && current.timer.id == timer.id) {
       return current;
     }
+    // final previousTimer = current?.timer;
+    // current?.onClose();
+    // if (previousTimer != null &&
+    //     previousTimer.id != timer.id &&
+    //     previousTimer.isActive) {
+    //   unawaited(armTimer(previousTimer, clock: _lastClock));
+    // }
+    // Gene - Dec, 22, 2026: only keep the previous timer armed if it was running, not paused
     final previousTimer = current?.timer;
+    final previousWasRunning =
+        current != null &&
+        current.isRunning.value &&
+        !current.isCompleted.value;
     current?.onClose();
-    if (previousTimer != null &&
-        previousTimer.id != timer.id &&
-        previousTimer.isActive) {
-      unawaited(armTimer(previousTimer, clock: _lastClock));
+    if (previousTimer != null && previousTimer.id != timer.id) {
+      if (previousTimer.isActive && previousWasRunning) {
+        unawaited(armTimer(previousTimer, clock: _lastClock));
+      } else if (previousTimer.isActive) {
+        syncArmedFlag(previousTimer.id, isActive: false);
+        previousTimer.isActive = false;
+      }
     }
     _lastCompletedTimer = null;
     _lastCuePlayer = cuePlayer;

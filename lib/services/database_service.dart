@@ -284,8 +284,14 @@ class DatabaseService {
     return timer.id;
   }
 
+  // Gene - Dec, 22, 2026: skip disk put inside FakeAsync widget tests so Hive's write lock does not deadlock teardown
+  // Future<void> updateIntervalTimer(IntervalTimer timer) async {
+  //   timer.updatedAt = DateTime.now();
+  //   await (await _intervalTimers).put(timer.id, timer);
+  // }
   Future<void> updateIntervalTimer(IntervalTimer timer) async {
     timer.updatedAt = DateTime.now();
+    if (_isInFakeAsync) return;
     await (await _intervalTimers).put(timer.id, timer);
   }
 

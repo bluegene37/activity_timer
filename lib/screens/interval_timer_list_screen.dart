@@ -12,6 +12,8 @@ import '../models/interval_timer.dart';
 import '../routes/app_pages.dart';
 import '../routes/app_routes.dart';
 import '../services/database_service.dart';
+// Gene - Dec, 22, 2026: read active session state so running cards show up clearly in the list
+import '../services/interval_session_service.dart';
 import '../services/locator.dart';
 import '../services/ui_messenger.dart';
 import '../theme/app_theme.dart';
@@ -260,6 +262,17 @@ class IntervalTimerListScreen extends StatelessWidget {
 
               SignalBuilder(
                 builder: (_) {
+                  // Gene - Dec, 22, 2026: watch active session state so running cards highlight in the list
+                  final activeSession = IntervalSessionService().active.value;
+                  final activeSessionCompleted =
+                      activeSession?.isCompleted.value ?? true;
+                  final activeSessionId =
+                      activeSession != null && !activeSessionCompleted
+                          ? activeSession.timer.id
+                          : null;
+                  final activeSessionRunning =
+                      activeSession?.isRunning.value ?? false;
+
                   if (controller.isLoading.value) {
                     return const Center(
                       child: Padding(
@@ -318,16 +331,55 @@ class IntervalTimerListScreen extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final timer = controller.intervalTimers[index];
                       final timeFormat = DateFormat('h:mm a');
+                      // Gene - Dec, 22, 2026: highlight the card border and background while the timer is running or paused
+                      final isFocusedSession = activeSessionId == timer.id;
+                      final isPaused =
+                          isFocusedSession && !activeSessionRunning;
+                      final isRunning =
+                          (isFocusedSession && activeSessionRunning) ||
+                          (!isFocusedSession && timer.isActive);
+                      final isStarted = isRunning || isPaused;
+                      final statusColor =
+                          isPaused ? AppTheme.iosOrange : AppTheme.iosGreen;
+                      final readableStatusColor = AppTheme.readableAccent(
+                        statusColor,
+                        isDark: isDark,
+                      );
 
+                      // return DecoratedBox(
+                      //   decoration: BoxDecoration(
+                      //     color: AppTheme.cardBackground(isDark: isDark),
+                      //     borderRadius: BorderRadius.circular(
+                      //       AppTheme.cardRadius,
+                      //     ),
+                      //     border: Border.all(
+                      //       color: AppTheme.separator(isDark: isDark),
+                      //       width: 0.8,
+                      //     ),
+                      //   ),
                       return DecoratedBox(
+                        key: Key('interval-timer-card-${timer.id}'),
                         decoration: BoxDecoration(
-                          color: AppTheme.cardBackground(isDark: isDark),
+                          color:
+                              isStarted
+                                  ? Color.alphaBlend(
+                                    statusColor.withValues(
+                                      alpha: isDark ? 0.12 : 0.06,
+                                    ),
+                                    AppTheme.cardBackground(isDark: isDark),
+                                  )
+                                  : AppTheme.cardBackground(isDark: isDark),
                           borderRadius: BorderRadius.circular(
                             AppTheme.cardRadius,
                           ),
                           border: Border.all(
-                            color: AppTheme.separator(isDark: isDark),
-                            width: 0.8,
+                            color:
+                                isStarted
+                                    ? statusColor.withValues(
+                                      alpha: isDark ? 0.75 : 0.65,
+                                    )
+                                    : AppTheme.separator(isDark: isDark),
+                            width: isStarted ? 1.6 : 0.8,
                           ),
                         ),
                         child: Padding(
@@ -335,6 +387,51 @@ class IntervalTimerListScreen extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              // Gene - Dec, 22, 2026: show a clear Running or Paused badge on active interval cards
+                              if (isStarted) ...[
+                                Container(
+                                  key: Key('interval-status-badge-${timer.id}'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(
+                                      alpha: isDark ? 0.22 : 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      AppTheme.pillRadius,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          color: statusColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          isPaused ? 'Paused' : 'Running',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: readableStatusColor,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                              ],
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
@@ -435,35 +532,36 @@ class IntervalTimerListScreen extends StatelessWidget {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      MergeSemantics(
-                                        child: Semantics(
-                                          container: true,
-                                          label: 'Arm ${timer.name}',
-                                          toggled: timer.isActive,
-                                          child: Transform.scale(
-                                            scale: 0.82,
-                                            child: CupertinoSwitch(
-                                              key: Key(
-                                                'interval-armed-switch-${timer.id}',
-                                              ),
-                                              value: timer.isActive,
-                                              activeTrackColor:
-                                                  colorScheme.primary,
-                                              onChanged: (val) {
-                                                unawaited(
-                                                  HapticFeedback.selectionClick(),
-                                                );
-                                                unawaited(
-                                                  controller.toggleTimerActive(
-                                                    timer,
-                                                    val,
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                        ),
-                                      ),
+                                      // Gene - Dec, 22, 2026: remove card toggle switch; use Start and Stop buttons instead
+                                      // MergeSemantics(
+                                      //   child: Semantics(
+                                      //     container: true,
+                                      //     label: 'Arm ${timer.name}',
+                                      //     toggled: timer.isActive,
+                                      //     child: Transform.scale(
+                                      //       scale: 0.82,
+                                      //       child: CupertinoSwitch(
+                                      //         key: Key(
+                                      //           'interval-armed-switch-${timer.id}',
+                                      //         ),
+                                      //         value: timer.isActive,
+                                      //         activeTrackColor:
+                                      //             colorScheme.primary,
+                                      //         onChanged: (val) {
+                                      //           unawaited(
+                                      //             HapticFeedback.selectionClick(),
+                                      //           );
+                                      //           unawaited(
+                                      //             controller.toggleTimerActive(
+                                      //               timer,
+                                      //               val,
+                                      //             ),
+                                      //           );
+                                      //         },
+                                      //       ),
+                                      //     ),
+                                      //   ),
+                                      // ),
                                       IconButton(
                                         tooltip: 'Edit ${timer.name}',
                                         icon: Icon(
@@ -849,39 +947,157 @@ class IntervalTimerListScreen extends StatelessWidget {
                               const SizedBox(height: 16),
 
                               // Open button
-                              SizedBox(
-                                width: double.infinity,
-                                height: 46,
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _startIntervalTimer(timer),
-                                  icon: const Icon(
-                                    CupertinoIcons.play_fill,
-                                    size: 16,
-                                  ),
-                                  label: const Text(
-                                    'Start Periodic Session',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  // Gene - Nov, 14, 2026: Derive contrast-safe Start button ink.
-                                  // style: ElevatedButton.styleFrom(
-                                  //   backgroundColor: colorScheme.primary,
-                                  //   foregroundColor: Colors.white,
-                                  //   shape: RoundedRectangleBorder(
-                                  //     borderRadius: BorderRadius.circular(10),
-                                  //   ),
-                                  // ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: colorScheme.primary,
-                                    foregroundColor: AppTheme.onColor(
-                                      colorScheme.primary,
+                              // SizedBox(
+                              //   width: double.infinity,
+                              //   height: 46,
+                              //   child: ElevatedButton.icon(
+                              //     onPressed: () => _startIntervalTimer(timer),
+                              //     icon: const Icon(
+                              //       CupertinoIcons.play_fill,
+                              //       size: 16,
+                              //     ),
+                              //     label: const Text(
+                              //       'Start Periodic Session',
+                              //       maxLines: 1,
+                              //       overflow: TextOverflow.ellipsis,
+                              //     ),
+                              //     // Gene - Nov, 14, 2026: Derive contrast-safe Start button ink.
+                              //     // style: ElevatedButton.styleFrom(
+                              //     //   backgroundColor: colorScheme.primary,
+                              //     //   foregroundColor: Colors.white,
+                              //     //   shape: RoundedRectangleBorder(
+                              //     //     borderRadius: BorderRadius.circular(10),
+                              //     //   ),
+                              //     // ),
+                              //     style: ElevatedButton.styleFrom(
+                              //       backgroundColor: colorScheme.primary,
+                              //       foregroundColor: AppTheme.onColor(
+                              //         colorScheme.primary,
+                              //       ),
+                              //       shape: RoundedRectangleBorder(
+                              //         borderRadius: BorderRadius.circular(10),
+                              //       ),
+                              //     ),
+                              //   ),
+                              // ),
+                              // Gene - Dec, 22, 2026: show Start when idle and Open + Stop when running or paused
+                              if (!isStarted)
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    key: Key('interval-start-button-${timer.id}'),
+                                    onPressed: () => _startIntervalTimer(timer),
+                                    icon: const Icon(
+                                      CupertinoIcons.play_fill,
+                                      size: 16,
                                     ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                    label: const Text(
+                                      'Start',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: colorScheme.primary,
+                                      foregroundColor: AppTheme.onColor(
+                                        colorScheme.primary,
+                                      ),
+                                      minimumSize: const Size(0, 46),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                        horizontal: 12,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                     ),
                                   ),
+                                )
+                              else
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        key: Key(
+                                          'interval-open-button-${timer.id}',
+                                        ),
+                                        onPressed:
+                                            () => _startIntervalTimer(timer),
+                                        icon: Icon(
+                                          CupertinoIcons.stopwatch,
+                                          size: 16,
+                                          color: AppTheme.readableAccent(
+                                            colorScheme.primary,
+                                            isDark: isDark,
+                                          ),
+                                        ),
+                                        label: const Text(
+                                          'Open',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              AppTheme.readableAccent(
+                                                colorScheme.primary,
+                                                isDark: isDark,
+                                              ),
+                                          minimumSize: const Size(0, 46),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                            horizontal: 8,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: ElevatedButton.icon(
+                                        key: Key(
+                                          'interval-stop-button-${timer.id}',
+                                        ),
+                                        onPressed: () {
+                                          unawaited(
+                                            HapticFeedback.selectionClick(),
+                                          );
+                                          unawaited(
+                                            controller.stopIntervalTimer(timer),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          CupertinoIcons.stop_fill,
+                                          size: 15,
+                                        ),
+                                        label: const Text(
+                                          'Stop',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(
+                                            0xFFD70015,
+                                          ),
+                                          foregroundColor: Colors.white,
+                                          elevation: 0,
+                                          minimumSize: const Size(0, 46),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                            horizontal: 8,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
                             ],
                           ),
                         ),
