@@ -52,17 +52,36 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
   //   _intervalType = widget.timer.intervalType;
   //   _alarmSound = widget.timer.alarmSound;
   // }
+  // Gene - Dec, 23, 2026: anchor end time onto start time's day and push to +1 day only when overnight
+  DateTime _alignEndTime(DateTime start, DateTime end) {
+    final sameDayEnd = DateTime(
+      start.year,
+      start.month,
+      start.day,
+      end.hour,
+      end.minute,
+      end.second,
+    );
+    return sameDayEnd.isBefore(start)
+        ? sameDayEnd.add(const Duration(days: 1))
+        : sameDayEnd;
+  }
+
   @override
   void initState() {
     super.initState();
     _nameController.text =
         widget.timer.name == 'New Interval Timer' ? '' : widget.timer.name;
     _startTime = widget.timer.startTime;
-    _endTime = widget.timer.endTime;
+    _isPointInTime = widget.timer.isPointInTime;
+    // _endTime = widget.timer.endTime;
+    _endTime =
+        _isPointInTime
+            ? _startTime
+            : _alignEndTime(_startTime, widget.timer.endTime);
     _intervalValue = widget.timer.intervalValue;
     _intervalType = widget.timer.intervalType;
     _alarmSound = widget.timer.alarmSound;
-    _isPointInTime = widget.timer.isPointInTime;
     _activeDays = List<int>.from(widget.timer.activeDays);
   }
 
@@ -88,10 +107,13 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
           pickedTime.minute,
         );
 
-        // If end time is before start time, adjust it
-        if (_endTime.isBefore(_startTime)) {
-          _endTime = _startTime.add(const Duration(hours: 1));
-        }
+        // // If end time is before start time, adjust it
+        // if (_endTime.isBefore(_startTime)) {
+        //   _endTime = _startTime.add(const Duration(hours: 1));
+        // }
+        // Gene - Dec, 23, 2026: keep end time aligned to the new start day so overnight windows don't stay stretched
+        _endTime =
+            _isPointInTime ? _startTime : _alignEndTime(_startTime, _endTime);
       });
     }
   }

@@ -1086,8 +1086,36 @@ class ActivityRunController {
   /// when a screen reopens an existing session, so the loop icon shows what
   /// the routine actually says.
   // Gene - Dec, 21, 2026: sync loop and edited steps into live session and avoid saving quick timers to routines
+  // void refreshFromSequence({TimerSequence? updated}) {
+  //   final source = updated ?? sequence;
+  //   sequence.defaultLoopEnabled = source.defaultLoopEnabled;
+  //   sequence.preparationSeconds = source.preparationSeconds;
+  //   sequence.name = source.name;
+  //   if (source.timers.isNotEmpty) {
+  //     timers
+  //       ..clear()
+  //       ..addAll(source.timers);
+  //     if (currentIndex.value >= timers.length) {
+  //       currentIndex.value = timers.length - 1;
+  //     }
+  //     if (!isRunning.value && !isCompleted.value && !isPreparing.value) {
+  //       remainingMs.value = currentDurationMs;
+  //     }
+  //   }
+  //   loopEnabled.value = source.defaultLoopEnabled;
+  //   unawaited(_syncBackgroundAlarms());
+  //   unawaited(_persistSession());
+  // }
+  // Gene - Dec, 23, 2026: keep paused remaining time when reopening or editing unrelated fields
   void refreshFromSequence({TimerSequence? updated}) {
     final source = updated ?? sequence;
+    final previousIndex = currentIndex.value;
+    final previousTimerId =
+        previousIndex < timers.length ? timers[previousIndex].id : null;
+    final previousDurationSec =
+        previousIndex < timers.length
+            ? timers[previousIndex].durationInSeconds
+            : null;
     sequence.defaultLoopEnabled = source.defaultLoopEnabled;
     sequence.preparationSeconds = source.preparationSeconds;
     sequence.name = source.name;
@@ -1098,7 +1126,17 @@ class ActivityRunController {
       if (currentIndex.value >= timers.length) {
         currentIndex.value = timers.length - 1;
       }
-      if (!isRunning.value && !isCompleted.value && !isPreparing.value) {
+      final stepChanged =
+          updated != null &&
+          (currentIndex.value != previousIndex ||
+              timers[currentIndex.value].id != previousTimerId ||
+              timers[currentIndex.value].durationInSeconds !=
+                  previousDurationSec);
+      if (stepChanged &&
+          !isRunning.value &&
+          !isCompleted.value &&
+          !isPreparing.value) {
+        _activeStepDurationMs = 0;
         remainingMs.value = currentDurationMs;
       }
     }
@@ -1466,8 +1504,13 @@ class ActivityRunController {
         _logHistory(
           SessionHistory(
             title: sequence.name,
-            totalDurationInSeconds:
-                sequence.totalDuration * (loopCount.value + 1),
+            // Gene - Dec, 23, 2026: log duration from live timers list instead of stale sequence.totalDuration
+            // totalDurationInSeconds:
+            //     sequence.totalDuration * (loopCount.value + 1),
+            totalDurationInSeconds: math.max(
+              1,
+              (_cycleMs ~/ 1000) * (loopCount.value + 1),
+            ),
             itemCount: timers.length,
             loopCount: loopCount.value,
             sessionType: 'activity',

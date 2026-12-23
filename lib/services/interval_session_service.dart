@@ -85,15 +85,41 @@ class IntervalSessionService {
     return LocalNotificationAlarmScheduler.intervalIdBase + (slot * slotSize);
   }
 
+  // Gene - Dec, 23, 2026: let background-armed interval slots schedule right away on Android
   LocalNotificationAlarmScheduler _schedulerForTimer(
     String timerId, {
     DateTime Function()? clock,
+    bool deferWhileForeground = true,
   }) => LocalNotificationAlarmScheduler(
     idBase: slotBaseFor(timerId),
     slotSize: slotSize,
     clock: clock,
+    deferWhileForeground: deferWhileForeground,
   );
 
+  // Gene - Dec, 23, 2026: ignore closed focused controller and avoid foreground deferral for background-armed timers
+  // Future<void> armTimer(
+  //   IntervalTimer timer, {
+  //   AlarmScheduler? scheduler,
+  //   DateTime Function()? clock,
+  // }) async {
+  //   timer.isActive = true;
+  //   syncArmedFlag(timer.id, isActive: true);
+  //   final current = active.value;
+  //   if (current != null && current.timer.id == timer.id) {
+  //     await current.rescheduleBackgroundAlarms();
+  //     return;
+  //   }
+  //   final targetScheduler =
+  //       scheduler ?? _schedulerForTimer(timer.id, clock: clock);
+  //   await targetScheduler.ensurePermission();
+  //   final alarms = IntervalRunController.buildPendingAlarmsForTimer(
+  //     timer,
+  //     (clock ?? DateTime.now)(),
+  //     maxPending: slotSize,
+  //   );
+  //   await targetScheduler.schedule(alarms);
+  // }
   Future<void> armTimer(
     IntervalTimer timer, {
     AlarmScheduler? scheduler,
@@ -102,12 +128,19 @@ class IntervalSessionService {
     timer.isActive = true;
     syncArmedFlag(timer.id, isActive: true);
     final current = active.value;
-    if (current != null && current.timer.id == timer.id) {
-      await current.rescheduleBackgroundAlarms();
+    if (current != null && !current.isClosed && current.timer.id == timer.id) {
+      if (current.isRunning.value && !current.isCompleted.value) {
+        await current.rescheduleBackgroundAlarms();
+      }
       return;
     }
     final targetScheduler =
-        scheduler ?? _schedulerForTimer(timer.id, clock: clock);
+        scheduler ??
+        _schedulerForTimer(
+          timer.id,
+          clock: clock,
+          deferWhileForeground: false,
+        );
     await targetScheduler.ensurePermission();
     final alarms = IntervalRunController.buildPendingAlarmsForTimer(
       timer,
@@ -142,7 +175,13 @@ class IntervalSessionService {
       if (!timer.isActive || timer.id == activeId) {
         continue;
       }
-      final targetScheduler = _schedulerForTimer(timer.id, clock: clock);
+      // Gene - Dec, 23, 2026: schedule background-armed timers immediately even while app is open
+      // final targetScheduler = _schedulerForTimer(timer.id, clock: clock);
+      final targetScheduler = _schedulerForTimer(
+        timer.id,
+        clock: clock,
+        deferWhileForeground: false,
+      );
       final alarms = IntervalRunController.buildPendingAlarmsForTimer(
         timer,
         (clock ?? DateTime.now)(),
@@ -406,6 +445,12 @@ class IntervalSessionService {
       }
       return current;
     }
+    // Gene - Dec, 23, 2026: keep paused state after editing a paused interval timer
+    final wasPaused =
+        current != null &&
+        current.timer.id == updatedTimer.id &&
+        !current.isRunning.value &&
+        !current.isCompleted.value;
     final cuePlayer = _lastCuePlayer;
     final scheduler =
         _lastScheduler ?? _schedulerForTimer(updatedTimer.id, clock: _lastClock);
@@ -425,6 +470,9 @@ class IntervalSessionService {
       clock: clock,
     );
     next.onInit();
+    if (wasPaused && !next.isCompleted.value) {
+      next.toggle();
+    }
     setAfterBuild(active, next);
     unawaited(DatabaseService().saveActiveIntervalSession(next.toSnapshot()));
     return next;

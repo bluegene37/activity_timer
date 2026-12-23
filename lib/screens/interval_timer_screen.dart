@@ -276,7 +276,10 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
     final segmentStartTime = _c.segmentStartTime.value;
     final currentAlarmIndex = _c.currentAlarmIndex.value;
     final isRunning = _c.isRunning.value;
-    final timeDifference = nextAlarmTime.difference(currentTime);
+    // Gene - Dec, 23, 2026: read clamped frozen countdown so pause stops ticking and never wraps negative
+    // final timeDifference = nextAlarmTime.difference(currentTime);
+    final _ = _c.pausedAt.value;
+    final timeDifference = _c.untilNextAlarm;
     final hours = timeDifference.inHours;
     final minutes = timeDifference.inMinutes % 60;
     final seconds = timeDifference.inSeconds % 60;
@@ -609,6 +612,11 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
       colorScheme.primary,
       isDark: isDark,
     );
+    // Gene - Dec, 23, 2026: match orange paused accent used on the interval list card
+    final readablePaused = AppTheme.readableAccent(
+      AppTheme.iosOrange,
+      isDark: isDark,
+    );
 
     return SafeArea(
       child: LayoutBuilder(
@@ -682,9 +690,18 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
-                              color: colorScheme.primary.withValues(
-                                alpha: 0.12,
-                              ),
+                              // Gene - Dec, 23, 2026: tint status pill orange and show Paused badge when stopped
+                              // color: colorScheme.primary.withValues(
+                              //   alpha: 0.12,
+                              // ),
+                              color:
+                                  isRunning
+                                      ? colorScheme.primary.withValues(
+                                        alpha: 0.12,
+                                      )
+                                      : AppTheme.iosOrange.withValues(
+                                        alpha: isDark ? 0.22 : 0.14,
+                                      ),
                               borderRadius: BorderRadius.circular(
                                 AppTheme.pillRadius,
                               ),
@@ -695,11 +712,36 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                               spacing: 8,
                               runSpacing: 4,
                               children: [
+                                if (!isRunning)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: const BoxDecoration(
+                                          color: AppTheme.iosOrange,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Paused',
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: readablePaused,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 Text(
                                   // 'Alarm ${_c.currentAlarmIndex.value + 1} of ${_c.allAlarmTimes.length}',
                                   'Alarm ${currentAlarmIndex + 1} of ${_c.allAlarmTimes.length}',
                                   style: textTheme.bodySmall?.copyWith(
-                                    color: readablePrimary,
+                                    color:
+                                        isRunning
+                                            ? readablePrimary
+                                            : readablePaused,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -709,7 +751,10 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                                     Icon(
                                       CupertinoIcons.bell_fill,
                                       size: 13,
-                                      color: readablePrimary,
+                                      color:
+                                          isRunning
+                                              ? readablePrimary
+                                              : readablePaused,
                                     ),
                                     const SizedBox(width: 4),
                                     Flexible(
@@ -719,7 +764,10 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: readablePrimary,
+                                          color:
+                                              isRunning
+                                                  ? readablePrimary
+                                                  : readablePaused,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -754,7 +802,12 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                       child: GlowingTimerRing(
                         progress: progress,
                         secondaryProgress: minuteSweepProgress,
-                        color: _getTimerColor(progress, colorScheme),
+                        // Gene - Dec, 23, 2026: dim ring orange while paused
+                        // color: _getTimerColor(progress, colorScheme),
+                        color:
+                            isRunning
+                                ? _getTimerColor(progress, colorScheme)
+                                : AppTheme.iosOrange.withValues(alpha: 0.65),
                         backgroundColor: colorScheme.onSurface.withValues(
                           alpha: 0.08,
                         ),
@@ -783,10 +836,23 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                                     ],
                                   ),
                                 ),
+                                // Gene - Dec, 23, 2026: show paused label inside the ring instead of till next alarm
+                                // Text(
+                                //   'till next alarm',
+                                //   style: textTheme.titleSmall?.copyWith(
+                                //     color: colorScheme.onSurfaceVariant,
+                                //     fontWeight: FontWeight.w500,
+                                //   ),
+                                // ),
                                 Text(
-                                  'till next alarm',
+                                  isRunning
+                                      ? 'till next alarm'
+                                      : 'alarms paused',
                                   style: textTheme.titleSmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
+                                    color:
+                                        isRunning
+                                            ? colorScheme.onSurfaceVariant
+                                            : readablePaused,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),

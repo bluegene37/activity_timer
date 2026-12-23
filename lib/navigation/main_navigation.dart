@@ -576,8 +576,13 @@ class _BrewFloater extends StatelessWidget {
                     Text(
                       _clock(controller.stepRemaining),
                       style: TextStyle(
+                        // Gene - Dec, 23, 2026: dim brew floater clock while paused
+                        // color:
+                        //     controller.isPouring
+                        //         ? palette.lead
+                        //         : palette.inkSoft,
                         color:
-                            controller.isPouring
+                            controller.isRunning.value && controller.isPouring
                                 ? palette.lead
                                 : palette.inkSoft,
                         fontWeight: FontWeight.w700,
@@ -627,6 +632,12 @@ class _IntervalFloater extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = IntervalSessionService();
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Gene - Dec, 23, 2026: match orange paused accent used on interval cards and run screen
+    final pausedAccent = AppTheme.readableAccent(
+      AppTheme.iosOrange,
+      isDark: isDark,
+    );
 
     return SignalBuilder(
       builder: (_) {
@@ -634,6 +645,7 @@ class _IntervalFloater extends StatelessWidget {
         if (controller == null || !session.hasSessionInProgress) {
           return const SizedBox.shrink();
         }
+        final isRunning = controller.isRunning.value;
 
         final label =
             '${controller.timer.name} · alarm '
@@ -675,7 +687,9 @@ class _IntervalFloater extends StatelessWidget {
                     Icon(
                       CupertinoIcons.stopwatch,
                       size: 18,
-                      color: colorScheme.primary,
+                      // Gene - Dec, 23, 2026: show paused color and text on the interval floater
+                      // color: colorScheme.primary,
+                      color: isRunning ? colorScheme.primary : pausedAccent,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -691,10 +705,19 @@ class _IntervalFloater extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
+                    // Text(
+                    //   _clock(controller.untilNextAlarm),
+                    //   style: TextStyle(
+                    //     color: colorScheme.primary,
+                    //     fontWeight: FontWeight.w700,
+                    //     fontSize: 14,
+                    //     fontFeatures: const [FontFeature.tabularFigures()],
+                    //   ),
+                    // ),
                     Text(
-                      _clock(controller.untilNextAlarm),
+                      isRunning ? _clock(controller.untilNextAlarm) : 'Paused',
                       style: TextStyle(
-                        color: colorScheme.primary,
+                        color: isRunning ? colorScheme.primary : pausedAccent,
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
                         fontFeatures: const [FontFeature.tabularFigures()],

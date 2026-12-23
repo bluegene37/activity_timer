@@ -354,6 +354,13 @@ class BrewRunController {
     if (stepIndex.value >= recipe.steps.length) {
       stepIndex.value = recipe.steps.length - 1;
     }
+    // Gene - Dec, 23, 2026: clamp paused elapsed time when the edited step gets shorter
+    if (!isRunning.value) {
+      final maxMs = currentStep.seconds * 1000;
+      _carriedMs = _carriedMs.clamp(0, maxMs);
+      elapsedInStepMs.value = elapsedInStepMs.value.clamp(0, maxMs);
+      _pourWindowCuePlayed = currentStep.isPour && !isPouring;
+    }
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
   }

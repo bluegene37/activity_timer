@@ -61,6 +61,8 @@ class IntervalRunController {
   final isCompleted = signal(false);
   // Gene - Dec, 21, 2026: per-session mute toggle, close guard, snooze-only mode, and paused display clock
   final isMuted = signal(false);
+  // Gene - Dec, 23, 2026: freeze countdown at pause time while the wall clock keeps ticking
+  final pausedAt = signal<DateTime?>(null);
 
   /// Today's full alarm schedule, computed once per (re)initialization.
   List<DateTime> allAlarmTimes = const [];
@@ -71,10 +73,22 @@ class IntervalRunController {
   bool _isSnoozeOnly = false;
   bool _hasCustomSnooze = false;
 
+  bool get isClosed => _isClosed;
+
   bool get isRecurring => timer.activeDays.isNotEmpty;
 
+  DateTime get countdownReferenceTime =>
+      (!isRunning.value && pausedAt.value != null)
+          ? pausedAt.value!
+          : currentTime.value;
+
+  // Gene - Dec, 23, 2026: measure remaining time and progress from countdownReferenceTime when paused
+  // Duration get untilNextAlarm {
+  //   final difference = nextAlarmTime.value.difference(currentTime.value);
+  //   return difference.isNegative ? Duration.zero : difference;
+  // }
   Duration get untilNextAlarm {
-    final difference = nextAlarmTime.value.difference(currentTime.value);
+    final difference = nextAlarmTime.value.difference(countdownReferenceTime);
     return difference.isNegative ? Duration.zero : difference;
   }
 
@@ -84,12 +98,22 @@ class IntervalRunController {
     nextAlarmTime.value.difference(segmentStartTime.value).inMilliseconds,
   );
 
+  // double get currentSegmentProgress {
+  //   if (isCompleted.value) return 1.0;
+  //   final totalMs = currentSegmentDurationMs;
+  //   if (totalMs <= 0) return 0.0;
+  //   final remainingMs =
+  //       nextAlarmTime.value.difference(currentTime.value).inMilliseconds;
+  //   return (1.0 - (remainingMs / totalMs)).clamp(0.0, 1.0);
+  // }
   double get currentSegmentProgress {
     if (isCompleted.value) return 1.0;
     final totalMs = currentSegmentDurationMs;
     if (totalMs <= 0) return 0.0;
-    final remainingMs =
-        nextAlarmTime.value.difference(currentTime.value).inMilliseconds;
+    final remainingMs = math.max(
+      0,
+      nextAlarmTime.value.difference(countdownReferenceTime).inMilliseconds,
+    );
     return (1.0 - (remainingMs / totalMs)).clamp(0.0, 1.0);
   }
 
@@ -116,6 +140,8 @@ class IntervalRunController {
     'isMuted': isMuted.value,
     'isSnoozeOnly': _isSnoozeOnly,
     'hasCustomSnooze': _hasCustomSnooze,
+    // Gene - Dec, 23, 2026: save pause timestamp so a killed app keeps the frozen countdown
+    'pausedAtMs': pausedAt.value?.millisecondsSinceEpoch,
   };
 
   void restoreFromSnapshot(
@@ -152,6 +178,12 @@ class IntervalRunController {
       final wasRunning = data['isRunning'] as bool? ?? true;
       isCompleted.value = false;
       if (!wasRunning) {
+        // Gene - Dec, 23, 2026: restore pausedAt timestamp when resuming a paused snapshot
+        final savedPausedMs = (data['pausedAtMs'] as num?)?.toInt();
+        pausedAt.value =
+            savedPausedMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(savedPausedMs)
+                : now;
         isRunning.value = false;
         _startClockTicker();
         if (syncAlarms) {
@@ -160,6 +192,7 @@ class IntervalRunController {
         unawaited(WakelockCoordinator.releaseIfIdle());
         return;
       }
+      pausedAt.value = null;
       isRunning.value = true;
       _tick(playCue: false, syncAlarms: syncAlarms);
       if (!isCompleted.value) {
@@ -500,6 +533,10 @@ class IntervalRunController {
       }
     } else if (!isCompleted.value) {
       currentTime.value = _now();
+      // Gene - Dec, 23, 2026: restart the wall-clock ticker after returning from background while paused
+      if (!_isClosed && _clockTicker == null) {
+        _startClockTicker();
+      }
     }
   }
 
@@ -584,6 +621,8 @@ class IntervalRunController {
   void _initialize() {
     _isSnoozeOnly = false;
     _hasCustomSnooze = false;
+    // Gene - Dec, 23, 2026: clear stale pause time on schedule init
+    pausedAt.value = null;
     final now = _now();
     currentTime.value = now;
 
@@ -855,6 +894,8 @@ class IntervalRunController {
     } else {
       isCompleted.value = true;
       isRunning.value = false;
+      // Gene - Dec, 23, 2026: clear pause time when schedule finishes
+      pausedAt.value = null;
       _isSnoozeOnly = false;
       _ticker?.cancel();
       _ticker = null;
@@ -875,6 +916,10 @@ class IntervalRunController {
     if (!isCompleted.value) {
       final now = _now();
       currentTime.value = now;
+      // Gene - Dec, 23, 2026: update pausedAt when skipping while paused so the new alarm freezes right away
+      if (!isRunning.value) {
+        pausedAt.value = now;
+      }
       if (now.isBefore(segmentStartTime.value)) {
         segmentStartTime.value = now;
       }
@@ -884,18 +929,46 @@ class IntervalRunController {
   }
 
   // Gene - Dec, 21, 2026: skip missed alarms silently on resume and keep the wall clock ticking while paused
+  // void toggle() {
+  //   if (isCompleted.value) {
+  //     return;
+  //   }
+  //   final nextRunning = !isRunning.value;
+  //   isRunning.value = nextRunning;
+  //   if (!nextRunning) {
+  //     _ticker?.cancel();
+  //     _ticker = null;
+  //     _startClockTicker();
+  //     unawaited(WakelockCoordinator.releaseIfIdle());
+  //   } else {
+  //     _tick(playCue: false, syncAlarms: false);
+  //     if (!isCompleted.value) {
+  //       _startTicker();
+  //     }
+  //   }
+  //   _persistSessionIfActive();
+  //   unawaited(_syncBackgroundAlarms());
+  // }
+  // Gene - Dec, 23, 2026: snapshot pausedAt before stopping ticker and clear it before resuming
   void toggle() {
     if (isCompleted.value) {
       return;
     }
     final nextRunning = !isRunning.value;
-    isRunning.value = nextRunning;
     if (!nextRunning) {
+      final now = _now();
+      currentTime.value = now;
+      pausedAt.value = now;
+      isRunning.value = false;
       _ticker?.cancel();
       _ticker = null;
       _startClockTicker();
       unawaited(WakelockCoordinator.releaseIfIdle());
     } else {
+      pausedAt.value = null;
+      isRunning.value = true;
+      _clockTicker?.cancel();
+      _clockTicker = null;
       _tick(playCue: false, syncAlarms: false);
       if (!isCompleted.value) {
         _startTicker();
@@ -943,6 +1016,8 @@ class IntervalRunController {
   // }
   void reset() {
     _ticker?.cancel();
+    // Gene - Dec, 23, 2026: clear pause time when resetting schedule
+    pausedAt.value = null;
     isCompleted.value = false;
     isRunning.value = true;
     _initialize();
@@ -990,6 +1065,8 @@ class IntervalRunController {
     allAlarmTimes = <DateTime>[snoozeTime];
     currentAlarmIndex.value = 0;
     nextAlarmTime.value = snoozeTime;
+    // Gene - Dec, 23, 2026: clear pause time when starting a snooze alarm
+    pausedAt.value = null;
     isCompleted.value = false;
     isRunning.value = true;
     _isSnoozeOnly = true;
@@ -1017,6 +1094,8 @@ class IntervalRunController {
     final idx = allAlarmTimes.indexWhere((t) => t.isAtSameMomentAs(snoozeTime));
     currentAlarmIndex.value = idx >= 0 ? idx : allAlarmTimes.length - 1;
     nextAlarmTime.value = snoozeTime;
+    // Gene - Dec, 23, 2026: clear pause time when snoozing
+    pausedAt.value = null;
     isCompleted.value = false;
     isRunning.value = true;
     _startTicker();

@@ -258,6 +258,8 @@ class _PluginScheduleState {
       <int, List<ScheduledAlarm>>{};
   final Map<int, DateTime Function()> clockByBlock =
       <int, DateTime Function()>{};
+  // Gene - Dec, 23, 2026: track each block's slotSize so background flushes don't wipe sibling interval slots
+  final Map<int, int> slotSizeByBlock = <int, int>{};
   // Gene - Dec, 21, 2026: track unfired alarms cancelled on resume so Dart plays the missed cue
   final Map<int, bool> unfiredAlarmCancelledOnResume = <int, bool>{};
   Future<bool>? permissionRequestInFlight;
@@ -271,11 +273,13 @@ class _PluginScheduleState {
 
 class LocalNotificationAlarmScheduler implements AlarmScheduler {
   // Gene - Dec, 21, 2026: accept per-instance idSpaceSize so armed interval alerts can share intervalIdBase safely
+  // Gene - Dec, 23, 2026: allow skipping foreground deferral for background-armed interval slots
   LocalNotificationAlarmScheduler({
     FlutterLocalNotificationsPlugin? plugin,
     this.idBase = activityIdBase,
     this.slotSize = idSpaceSize,
     DateTime Function()? clock,
+    this.deferWhileForeground = true,
   }) : _plugin = plugin ?? _defaultPlugin,
        _clock = clock ?? DateTime.now;
 
@@ -305,6 +309,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   static const int idSpaceSize = 1000;
   // Gene - Dec, 21, 2026: per-instance range inside idSpaceSize for multi-armed interval slots
   final int slotSize;
+  // Gene - Dec, 23, 2026: false for background-armed interval timers so they still ring while the app is open
+  final bool deferWhileForeground;
   // Gene - Nov, 15, 2026: Bound queued OS notifications per session to 20 so 3 concurrent sessions (<= 60) stay below iOS's 64-notification per-app limit and Android's 500-alarm cap.
   static const int maxPendingPerSession = 20;
   static const int maxPendingAndroid = 64;
@@ -376,6 +382,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       state.appInForeground = false;
       state.deferredAlarmsByBlock.clear();
       state.clockByBlock.clear();
+      state.slotSizeByBlock.clear();
       state.unfiredAlarmCancelledOnResume.clear();
       state.permissionRequestInFlight = null;
       state.permissionGranted = false;
@@ -488,9 +495,16 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       if (entry.value.isEmpty) {
         continue;
       }
+      // Gene - Dec, 23, 2026: pass saved slotSize when flushing deferred Android alarms
+      // final blockScheduler = LocalNotificationAlarmScheduler(
+      //   plugin: target,
+      //   idBase: entry.key,
+      //   clock: state.clockByBlock[entry.key],
+      // );
       final blockScheduler = LocalNotificationAlarmScheduler(
         plugin: target,
         idBase: entry.key,
+        slotSize: state.slotSizeByBlock[entry.key] ?? idSpaceSize,
         clock: state.clockByBlock[entry.key],
       );
       await blockScheduler._serialize(() async {
@@ -1855,12 +1869,24 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     try {
       await _init();
       _state.clockByBlock[idBase] = _clock;
-      _state.deferredAlarmsByBlock[idBase] = List<ScheduledAlarm>.from(alarms);
+      // Gene - Dec, 23, 2026: remember slotSize and only defer foreground alarms when requested
+      // _state.deferredAlarmsByBlock[idBase] = List<ScheduledAlarm>.from(alarms);
+      // if (defaultTargetPlatform == TargetPlatform.android &&
+      //     _state.appInForeground) {
+      //   await _cancelUnfiredPending();
+      //   return;
+      // }
+      _state.slotSizeByBlock[idBase] = slotSize;
       if (defaultTargetPlatform == TargetPlatform.android &&
-          _state.appInForeground) {
+          _state.appInForeground &&
+          deferWhileForeground) {
+        _state.deferredAlarmsByBlock[idBase] = List<ScheduledAlarm>.from(
+          alarms,
+        );
         await _cancelUnfiredPending();
         return;
       }
+      _state.deferredAlarmsByBlock.remove(idBase);
       await _scheduleAlarmsLocked(alarms);
     } catch (_) {
       // Scheduling is best-effort; the in-app cue still fires.
@@ -2238,6 +2264,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   Future<void> cancelAll() => _serialize(() async {
     try {
       _state.deferredAlarmsByBlock.remove(idBase);
+      _state.slotSizeByBlock.remove(idBase);
       await _init();
       await _cancelUnfiredPending();
     } catch (_) {}
