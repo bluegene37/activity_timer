@@ -390,7 +390,10 @@ void main() {
       );
       await scheduler.schedule(alarms);
 
-      expect(plugin.pending.length, LocalNotificationAlarmScheduler.maxPendingAndroid);
+      expect(
+        plugin.pending.length,
+        LocalNotificationAlarmScheduler.maxPendingAndroid,
+      );
       expect(
         plugin.pending.containsKey(
           LocalNotificationAlarmScheduler.intervalIdBase + 79,
@@ -475,7 +478,9 @@ void main() {
         'elapsedInStepMs': 0,
         'carriedMs': 0,
         'stepStartedAtMs':
-            DateTime.now().subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+            DateTime.now()
+                .subtract(const Duration(minutes: 5))
+                .millisecondsSinceEpoch,
         'isRunning': true,
       });
       final restored = await BrewSessionService().restoreSessionIfActive(
@@ -507,7 +512,10 @@ void main() {
         now,
       );
       expect(dailyAlarms, hasLength(1));
-      expect(dailyAlarms.single.matchDateTimeComponents, DateTimeComponents.time);
+      expect(
+        dailyAlarms.single.matchDateTimeComponents,
+        DateTimeComponents.time,
+      );
 
       final weekdayPoint = IntervalTimer(
         id: 'weekday-pit',
@@ -526,7 +534,8 @@ void main() {
       expect(weekdayAlarms, hasLength(3));
       expect(
         weekdayAlarms.every(
-          (a) => a.matchDateTimeComponents == DateTimeComponents.dayOfWeekAndTime,
+          (a) =>
+              a.matchDateTimeComponents == DateTimeComponents.dayOfWeekAndTime,
         ),
         isTrue,
       );
@@ -710,7 +719,10 @@ void main() {
       expect(snoozed, isNotNull);
       expect(snoozeScheduler.scheduleCalls, 1);
       expect(snoozeScheduler.lastScheduled, hasLength(1));
-      expect(snoozeScheduler.lastScheduled.single.at, now.add(const Duration(minutes: 5)));
+      expect(
+        snoozeScheduler.lastScheduled.single.at,
+        now.add(const Duration(minutes: 5)),
+      );
       expect(snoozeScheduler.lastScheduled.single.isCompletion, isTrue);
       await db.deleteIntervalTimer(oneTime.id);
     },
@@ -765,10 +777,7 @@ void main() {
 
       // Multi-step jump past Pour 2 start and Drawdown start plays only 1 alarm cue.
       final liveAlarms = ctrl.pendingAlarms();
-      expect(
-        liveAlarms.first.at.difference(now).inSeconds,
-        closeTo(19, 1),
-      );
+      expect(liveAlarms.first.at.difference(now).inSeconds, closeTo(19, 1));
       now = now.add(const Duration(seconds: 55));
       await tester.pump(const Duration(milliseconds: 250));
       expect(cue.alarms, 1);
@@ -809,13 +818,16 @@ void main() {
   test(
     'SettingsController requests exact alarms only when notifications are already allowed',
     () async {
-      final android = _FakeAndroidPlugin()
-        ..notificationsEnabled = true
-        ..exactEnabled = false;
+      final android =
+          _FakeAndroidPlugin()
+            ..notificationsEnabled = true
+            ..exactEnabled = false;
       final plugin = _FakePlugin(android: android);
       LocalNotificationAlarmScheduler.resetForTesting(plugin: plugin);
       final settingsCtrl = SettingsController();
-      settingsCtrl.notificationStatus.value = const NotificationPermissionStatus(
+      settingsCtrl
+          .notificationStatus
+          .value = const NotificationPermissionStatus(
         notificationsEnabled: true,
         exactAlarmsEnabled: false,
       );
@@ -825,32 +837,39 @@ void main() {
     },
   );
 
-  test('static iOS and Android platform configs include required alert entries', () {
-    final entitlements = File('ios/Runner/Runner.entitlements').readAsStringSync();
-    expect(
-      entitlements,
-      contains('com.apple.developer.usernotifications.time-sensitive'),
-    );
+  test(
+    'static iOS and Android platform configs include required alert entries',
+    () {
+      final entitlements =
+          File('ios/Runner/Runner.entitlements').readAsStringSync();
+      expect(
+        entitlements,
+        contains('com.apple.developer.usernotifications.time-sensitive'),
+      );
 
-    final pbxproj =
-        File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
-    expect(
-      pbxproj,
-      contains('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'),
-    );
+      final pbxproj =
+          File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+      expect(
+        pbxproj,
+        contains('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'),
+      );
 
-    final appDelegate = File('ios/Runner/AppDelegate.swift').readAsStringSync();
-    expect(appDelegate, contains('deactivateAudioSession'));
-    expect(appDelegate, contains('hasBundledSound'));
+      final appDelegate =
+          File('ios/Runner/AppDelegate.swift').readAsStringSync();
+      expect(appDelegate, contains('deactivateAudioSession'));
+      expect(appDelegate, contains('hasBundledSound'));
 
-    final manifest =
-        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
-    expect(manifest, contains('android:showWhenLocked="true"'));
-    expect(manifest, contains('android:turnScreenOn="true"'));
-    expect(
-      RegExp(r'^\s*<uses-permission[^>]*USE_EXACT_ALARM', multiLine: true)
-          .hasMatch(manifest),
-      isFalse,
-    );
-  });
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains('android:showWhenLocked="true"'));
+      expect(manifest, contains('android:turnScreenOn="true"'));
+      expect(
+        RegExp(
+          r'^\s*<uses-permission[^>]*USE_EXACT_ALARM',
+          multiLine: true,
+        ).hasMatch(manifest),
+        isFalse,
+      );
+    },
+  );
 }

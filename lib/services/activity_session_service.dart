@@ -255,9 +255,20 @@ class ActivitySessionService {
   }
 
   // Gene - Dec, 21, 2026: keep live routine synced when edited from list or detail screens
+  // void refreshIfActive(TimerSequence updated) {
+  //   final current = active.value;
+  //   if (current != null && current.sequence.id == updated.id) {
+  //     current.refreshFromSequence(updated: updated);
+  //   }
+  // }
+  // Gene - Dec, 25, 2026: stop the active session if all steps were deleted
   void refreshIfActive(TimerSequence updated) {
     final current = active.value;
     if (current != null && current.sequence.id == updated.id) {
+      if (updated.timers.isEmpty) {
+        clear();
+        return;
+      }
       current.refreshFromSequence(updated: updated);
     }
   }
@@ -480,9 +491,7 @@ class ActivitySessionService {
 
     if (controller.isCompleted.value) {
       _lastCompletedSequence = sequence;
-      unawaited(
-        db.saveLastCompletedActivitySequence(sequence.toJson()),
-      );
+      unawaited(db.saveLastCompletedActivitySequence(sequence.toJson()));
       controller.onClose();
       await db.clearActiveActivitySession();
       return null;

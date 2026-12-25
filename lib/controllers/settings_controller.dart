@@ -144,10 +144,9 @@ class SettingsController {
     var opened = false;
     try {
       opened =
-          await _platformChannel.invokeMethod<bool>(
-            'openUrl',
-            <String, String>{'url': developerWebsiteUrl},
-          ) ??
+          await _platformChannel.invokeMethod<bool>('openUrl', <String, String>{
+            'url': developerWebsiteUrl,
+          }) ??
           false;
     } catch (_) {
       opened = false;

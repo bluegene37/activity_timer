@@ -136,11 +136,7 @@ class IntervalSessionService {
     }
     final targetScheduler =
         scheduler ??
-        _schedulerForTimer(
-          timer.id,
-          clock: clock,
-          deferWhileForeground: false,
-        );
+        _schedulerForTimer(timer.id, clock: clock, deferWhileForeground: false);
     await targetScheduler.ensurePermission();
     final alarms = IntervalRunController.buildPendingAlarmsForTimer(
       timer,
@@ -150,10 +146,7 @@ class IntervalSessionService {
     await targetScheduler.schedule(alarms);
   }
 
-  Future<void> disarmTimer(
-    String timerId, {
-    AlarmScheduler? scheduler,
-  }) async {
+  Future<void> disarmTimer(String timerId, {AlarmScheduler? scheduler}) async {
     syncArmedFlag(timerId, isActive: false);
     final current = active.value;
     if (current != null && current.timer.id == timerId) {
@@ -385,11 +378,19 @@ class IntervalSessionService {
     return controller;
   }
 
+  // Gene - Dec, 25, 2026: also reschedule background-armed timers when sound or vibration settings change
+  // Future<void> rescheduleActiveAlarms() async {
+  //   final current = active.value;
+  //   if (current != null && !current.isCompleted.value) {
+  //     await current.rescheduleBackgroundAlarms();
+  //   }
+  // }
   Future<void> rescheduleActiveAlarms() async {
     final current = active.value;
     if (current != null && !current.isCompleted.value) {
       await current.rescheduleBackgroundAlarms();
     }
+    await syncAllArmedTimers();
   }
 
   /// Ends the session: cancels the ticker, releases the wakelock, disposes
@@ -453,7 +454,8 @@ class IntervalSessionService {
         !current.isCompleted.value;
     final cuePlayer = _lastCuePlayer;
     final scheduler =
-        _lastScheduler ?? _schedulerForTimer(updatedTimer.id, clock: _lastClock);
+        _lastScheduler ??
+        _schedulerForTimer(updatedTimer.id, clock: _lastClock);
     final clock = _lastClock;
     current?.onClose();
     _restoreInFlight = null;

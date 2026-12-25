@@ -928,14 +928,20 @@ class _TimerListScreenState extends State<TimerListScreen> {
                                         children: [
                                           Icon(
                                             CupertinoIcons.flame_fill,
-                                            color: colorScheme.primary,
+                                            color: AppTheme.readableAccent(
+                                              colorScheme.primary,
+                                              isDark: isDark,
+                                            ),
                                             size: 12,
                                           ),
                                           const SizedBox(width: 5),
                                           Text(
                                             routine.category.toUpperCase(),
                                             style: TextStyle(
-                                              color: colorScheme.primary,
+                                              color: AppTheme.readableAccent(
+                                                colorScheme.primary,
+                                                isDark: isDark,
+                                              ),
                                               fontSize: 10,
                                               fontWeight: FontWeight.w800,
                                               letterSpacing: 0.5,
@@ -1405,15 +1411,20 @@ class _TimerListScreenState extends State<TimerListScreen> {
                                   child: Tooltip(
                                     message: 'Reorder ${timer.name}',
                                     child: ConstrainedBox(
+                                      // Gene - Dec, 25, 2026: widen drag handle to 44x44 and brighten icon contrast
+                                      // constraints: const BoxConstraints(
+                                      //   minWidth: 40,
+                                      //   minHeight: 44,
+                                      // ),
                                       constraints: const BoxConstraints(
-                                        minWidth: 40,
+                                        minWidth: 44,
                                         minHeight: 44,
                                       ),
                                       child: Center(
                                         widthFactor: 1.0,
                                         child: Icon(
                                           CupertinoIcons.line_horizontal_3,
-                                          color: colorScheme.outlineVariant,
+                                          color: colorScheme.onSurfaceVariant,
                                           size: 18,
                                         ),
                                       ),
@@ -1443,61 +1454,39 @@ class _TimerListScreenState extends State<TimerListScreen> {
                   ),
                 ),
               ),
+              // Gene - Dec, 25, 2026: let Start Activity button expand at large text scales
+              // child: SizedBox(
+              //   width: double.infinity,
+              //   height: 50,
               child: SizedBox(
                 width: double.infinity,
-                height: 50,
-                // Gene - Nov, 14, 2026: Use contrast-safe foreground color on Start Activity primary fill.
-                // child: ElevatedButton.icon(
-                //   onPressed: () {
-                //     unawaited(HapticFeedback.selectionClick());
-                //     controller.startTimerSequence();
-                //   },
-                //   icon: const Icon(
-                //     CupertinoIcons.play_fill,
-                //     size: 18,
-                //     color: Colors.white,
-                //   ),
-                //   label: const Text(
-                //     'Start Activity',
-                //     style: TextStyle(
-                //       color: Colors.white,
-                //       fontWeight: FontWeight.w700,
-                //       fontSize: 16,
-                //     ),
-                //   ),
-                //   style: ElevatedButton.styleFrom(
-                //     backgroundColor: colorScheme.primary,
-                //     foregroundColor: Colors.white,
-                //     elevation: 0,
-                //     shape: RoundedRectangleBorder(
-                //       borderRadius: BorderRadius.circular(12),
-                //     ),
-                //   ),
-                // ),
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    unawaited(HapticFeedback.selectionClick());
-                    controller.startTimerSequence();
-                  },
-                  icon: Icon(
-                    CupertinoIcons.play_fill,
-                    size: 18,
-                    color: AppTheme.onColor(colorScheme.primary),
-                  ),
-                  label: Text(
-                    'Start Activity',
-                    style: TextStyle(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 50),
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      unawaited(HapticFeedback.selectionClick());
+                      controller.startTimerSequence();
+                    },
+                    icon: Icon(
+                      CupertinoIcons.play_fill,
+                      size: 18,
                       color: AppTheme.onColor(colorScheme.primary),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
                     ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: AppTheme.onColor(colorScheme.primary),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                    label: Text(
+                      'Start Activity',
+                      style: TextStyle(
+                        color: AppTheme.onColor(colorScheme.primary),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: AppTheme.onColor(colorScheme.primary),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
                 ),

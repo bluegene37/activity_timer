@@ -66,12 +66,16 @@ Future<void> main() async {
   setUpLocator();
   locator<AppController>();
 
+  // Gene - Dec, 25, 2026: register main isolate action port and replay any journaled background action before restore
+  LocalNotificationAlarmScheduler.registerMainIsolateActionPort();
+
   final launchDetails =
       await LocalNotificationAlarmScheduler.initializeAndGetLaunchDetails();
   final handledLaunchAction =
       await LocalNotificationAlarmScheduler.handleLaunchDetailsBeforeRestore(
         launchDetails,
       );
+  await LocalNotificationAlarmScheduler.drainPendingBackgroundActionJournal();
 
   // Gene - Dec, 21, 2026: mark app foregrounded before cold-start restore so Android skips redundant OS alarms
   LocalNotificationAlarmScheduler.setAppInForeground(true);

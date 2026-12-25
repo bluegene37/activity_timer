@@ -466,65 +466,70 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                   ),
                   const SizedBox(height: 8),
                   // Explicit No Icon option so users can keep steps blank.
-                  InkWell(
-                    onTap: () {
-                      unawaited(HapticFeedback.selectionClick());
-                      setState(() {
-                        _iconName = _phase.isNone ? null : TimerIcons.noneKey;
-                      });
-                      Navigator.pop(sheetContext);
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color:
-                            isNoIconSelected
-                                ? accent.withValues(alpha: 0.14)
-                                : theme.scaffoldBackgroundColor,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
+                  // Gene - Dec, 25, 2026: expose selected state semantics on No Icon option
+                  Semantics(
+                    button: true,
+                    selected: isNoIconSelected,
+                    child: InkWell(
+                      onTap: () {
+                        unawaited(HapticFeedback.selectionClick());
+                        setState(() {
+                          _iconName = _phase.isNone ? null : TimerIcons.noneKey;
+                        });
+                        Navigator.pop(sheetContext);
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
                           color:
                               isNoIconSelected
-                                  ? accent
-                                  : AppTheme.separator(isDark: isDark),
-                          width: isNoIconSelected ? 1.4 : 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.hide_source,
-                            size: 18,
+                                  ? accent.withValues(alpha: 0.14)
+                                  : theme.scaffoldBackgroundColor,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
                             color:
                                 isNoIconSelected
-                                    ? readableAccent
-                                    : colorScheme.onSurfaceVariant,
+                                    ? accent
+                                    : AppTheme.separator(isDark: isDark),
+                            width: isNoIconSelected ? 1.4 : 0.8,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'No Icon',
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color:
-                                    isNoIconSelected
-                                        ? readableAccent
-                                        : colorScheme.onSurface,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.hide_source,
+                              size: 18,
+                              color:
+                                  isNoIconSelected
+                                      ? readableAccent
+                                      : colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'No Icon',
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      isNoIconSelected
+                                          ? readableAccent
+                                          : colorScheme.onSurface,
+                                ),
                               ),
                             ),
-                          ),
-                          if (isNoIconSelected)
-                            Icon(
-                              CupertinoIcons.checkmark_alt,
-                              size: 18,
-                              color: readableAccent,
-                            ),
-                        ],
+                            if (isNoIconSelected)
+                              Icon(
+                                CupertinoIcons.checkmark_alt,
+                                size: 18,
+                                color: readableAccent,
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -593,65 +598,75 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                             (_iconName == null &&
                                 !_phase.isNone &&
                                 _phase.icon == option.icon);
-                        return Tooltip(
-                          message: option.label,
-                          child: InkWell(
-                            onTap: () {
-                              unawaited(HapticFeedback.selectionClick());
-                              setState(() => _iconName = option.key);
-                              Navigator.pop(sheetContext);
-                            },
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    isSelected
-                                        ? accent.withValues(alpha: 0.16)
-                                        : theme.scaffoldBackgroundColor,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
+                        // Gene - Dec, 25, 2026: expose selected state semantics on icon picker grid items
+                        return Semantics(
+                          button: true,
+                          selected: isSelected,
+                          label: option.label,
+                          excludeSemantics: true,
+                          child: Tooltip(
+                            message: option.label,
+                            child: InkWell(
+                              onTap: () {
+                                unawaited(HapticFeedback.selectionClick());
+                                setState(() => _iconName = option.key);
+                                Navigator.pop(sheetContext);
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
                                   color:
                                       isSelected
-                                          ? accent
-                                          : AppTheme.separator(isDark: isDark),
-                                  width: isSelected ? 1.4 : 0.8,
-                                ),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    option.icon,
-                                    size: 22,
+                                          ? accent.withValues(alpha: 0.16)
+                                          : theme.scaffoldBackgroundColor,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
                                     color:
                                         isSelected
-                                            ? readableAccent
-                                            : colorScheme.onSurface,
+                                            ? accent
+                                            : AppTheme.separator(
+                                              isDark: isDark,
+                                            ),
+                                    width: isSelected ? 1.4 : 0.8,
                                   ),
-                                  const SizedBox(height: 4),
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      option.label,
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight:
-                                            isSelected
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                        color:
-                                            isSelected
-                                                ? readableAccent
-                                                : colorScheme.onSurfaceVariant,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      option.icon,
+                                      size: 22,
+                                      color:
+                                          isSelected
+                                              ? readableAccent
+                                              : colorScheme.onSurface,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        option.label,
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight:
+                                              isSelected
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w500,
+                                          color:
+                                              isSelected
+                                                  ? readableAccent
+                                                  : colorScheme
+                                                      .onSurfaceVariant,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -796,7 +811,12 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
             child: Text(
               'SAVE',
               style: TextStyle(
-                color: colorScheme.primary,
+                // Gene - Dec, 25, 2026: keep SAVE label contrast-safe on light and dark themes
+                // color: colorScheme.primary,
+                color: AppTheme.readableAccent(
+                  colorScheme.primary,
+                  isDark: isDark,
+                ),
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.5,
               ),
@@ -922,73 +942,79 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                                 ? colorScheme.primary
                                 : phase.defaultColor;
                         return Expanded(
-                          child: InkWell(
-                            onTap: () {
-                              unawaited(HapticFeedback.selectionClick());
-                              setState(() => _phase = phase);
-                            },
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    isSelected
-                                        ? chipColor.withValues(alpha: 0.18)
-                                        : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                                border:
-                                    isSelected
-                                        ? Border.all(
-                                          color: chipColor,
-                                          width: 1.2,
-                                        )
-                                        : null,
-                              ),
-                              child: Builder(
-                                builder: (context) {
-                                  final accentFg = AppTheme.readableAccent(
-                                    chipColor,
-                                    isDark: isDark,
-                                  );
-                                  return Column(
-                                    children: [
-                                      Icon(
-                                        phase.icon ??
-                                            Icons.remove_circle_outline,
-                                        size: 18,
-                                        color:
-                                            isSelected
-                                                ? accentFg
-                                                : colorScheme.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          phase.displayName,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight:
-                                                isSelected
-                                                    ? FontWeight.w700
-                                                    : FontWeight.normal,
-                                            color:
-                                                isSelected
-                                                    ? accentFg
-                                                    : colorScheme
-                                                        .onSurfaceVariant,
+                          // Gene - Dec, 25, 2026: expose selected state semantics on phase selector chips
+                          child: Semantics(
+                            button: true,
+                            selected: isSelected,
+                            child: InkWell(
+                              onTap: () {
+                                unawaited(HapticFeedback.selectionClick());
+                                setState(() => _phase = phase);
+                              },
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      isSelected
+                                          ? chipColor.withValues(alpha: 0.18)
+                                          : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border:
+                                      isSelected
+                                          ? Border.all(
+                                            color: chipColor,
+                                            width: 1.2,
+                                          )
+                                          : null,
+                                ),
+                                child: Builder(
+                                  builder: (context) {
+                                    final accentFg = AppTheme.readableAccent(
+                                      chipColor,
+                                      isDark: isDark,
+                                    );
+                                    return Column(
+                                      children: [
+                                        Icon(
+                                          phase.icon ??
+                                              Icons.remove_circle_outline,
+                                          size: 18,
+                                          color:
+                                              isSelected
+                                                  ? accentFg
+                                                  : colorScheme
+                                                      .onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            phase.displayName,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight:
+                                                  isSelected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.normal,
+                                              color:
+                                                  isSelected
+                                                      ? accentFg
+                                                      : colorScheme
+                                                          .onSurfaceVariant,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  );
-                                },
+                                      ],
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
@@ -1152,11 +1178,16 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
               ),
               if (_nameError != null) ...[
                 const SizedBox(height: 6),
-                Text(
-                  _nameError!,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.error,
-                    fontWeight: FontWeight.w600,
+                // Gene - Dec, 25, 2026: announce inline name validation error to screen readers
+                Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: Text(
+                    _nameError!,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -1221,7 +1252,10 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                       const SizedBox(width: 8),
                       Icon(
                         CupertinoIcons.clock,
-                        color: colorScheme.primary,
+                        color: AppTheme.readableAccent(
+                          colorScheme.primary,
+                          isDark: isDark,
+                        ),
                         size: 20,
                       ),
                     ],
@@ -1332,7 +1366,10 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                       const SizedBox(width: 8),
                       Icon(
                         CupertinoIcons.music_note,
-                        color: colorScheme.primary,
+                        color: AppTheme.readableAccent(
+                          colorScheme.primary,
+                          isDark: isDark,
+                        ),
                         size: 20,
                       ),
                     ],
@@ -1373,24 +1410,51 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
               ),
               const SizedBox(height: 32),
 
+              // Gene - Dec, 25, 2026: allow Save button to grow with large text and use contrast-safe text color
+              // SizedBox(
+              //   width: double.infinity,
+              //   height: 50,
+              //   child: ElevatedButton(
+              //     onPressed: () {
+              //       unawaited(HapticFeedback.selectionClick());
+              //       _saveTimer();
+              //     },
+              //     style: ElevatedButton.styleFrom(
+              //       backgroundColor: colorScheme.primary,
+              //       foregroundColor: Colors.white,
+              //       shape: RoundedRectangleBorder(
+              //         borderRadius: BorderRadius.circular(12),
+              //       ),
+              //     ),
+              //     child: const Text(
+              //       'Save Timer',
+              //       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              //     ),
+              //   ),
+              // ),
               SizedBox(
                 width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: () {
-                    unawaited(HapticFeedback.selectionClick());
-                    _saveTimer();
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 50),
+                  child: ElevatedButton(
+                    onPressed: () {
+                      unawaited(HapticFeedback.selectionClick());
+                      _saveTimer();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: AppTheme.onColor(colorScheme.primary),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ),
-                  child: const Text(
-                    'Save Timer',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    child: const Text(
+                      'Save Timer',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),

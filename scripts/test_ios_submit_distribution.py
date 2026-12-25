@@ -22,6 +22,18 @@ import ios_submit_distribution as dist  # noqa: E402
 
 
 class TestWhatsNewExtraction(unittest.TestCase):
+    # Gene - Dec, 25, 2026: test 1.0.6 changelog extraction and match fallback assertion to latest 1.0.6 heading
+    def test_extracts_repo_changelog_1_0_6_cleanly(self) -> None:
+        text = dist.extract_whats_new(str(REPO_ROOT / "CHANGELOG.md"), "1.0.6")
+        self.assertTrue(text)
+        self.assertLessEqual(len(text), dist.MAX_WHATS_NEW_LENGTH)
+        self.assertNotIn("<!--", text)
+        self.assertNotIn("**", text)
+        self.assertNotIn("`", text)
+        self.assertIn("Added:", text)
+        self.assertIn("• ", text)
+        self.assertIn("Settings Developer Link", text)
+
     def test_extracts_repo_changelog_1_0_5_cleanly(self) -> None:
         text = dist.extract_whats_new(str(REPO_ROOT / "CHANGELOG.md"), "1.0.5")
         self.assertTrue(text)
@@ -35,7 +47,8 @@ class TestWhatsNewExtraction(unittest.TestCase):
 
     def test_falls_back_to_latest_section_when_version_missing(self) -> None:
         text = dist.extract_whats_new(str(REPO_ROOT / "CHANGELOG.md"), "1.0.99")
-        self.assertIn("Empty Custom Phases", text)
+        # self.assertIn("Empty Custom Phases", text)
+        self.assertIn("Settings Developer Link", text)
 
     def test_override_is_used_and_truncated_to_4000_chars(self) -> None:
         long_text = "x" * 4500

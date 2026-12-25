@@ -325,8 +325,14 @@ class _BrewEditScreenState extends State<BrewEditScreen> {
                   onTargetChanged: (grams) => _setStepTargetGrams(i, grams),
                   onChanged: () => setState(() {}),
                   onDelete: () => setState(() => _draft.steps.removeAt(i)),
-                  onMoveUp: () => _moveStep(i, -1),
-                  onMoveDown: () => _moveStep(i, 1),
+                  // Gene - Dec, 25, 2026: disable move buttons at the top and bottom steps
+                  // onMoveUp: () => _moveStep(i, -1),
+                  // onMoveDown: () => _moveStep(i, 1),
+                  onMoveUp: i > 0 ? () => _moveStep(i, -1) : null,
+                  onMoveDown:
+                      i < _draft.steps.length - 1
+                          ? () => _moveStep(i, 1)
+                          : null,
                 ),
               const SizedBox(height: 12),
               OutlinedButton(
@@ -344,11 +350,24 @@ class _BrewEditScreenState extends State<BrewEditScreen> {
               ),
               if (_errors.isNotEmpty) ...[
                 const SizedBox(height: 20),
-                for (final error in _errors)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(error, style: TextStyle(color: palette.lead)),
+                // Gene - Dec, 25, 2026: announce brew validation errors with a live region
+                Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final error in _errors)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            error,
+                            style: TextStyle(color: palette.lead),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ],
           ),
@@ -379,8 +398,8 @@ class _StepRow extends StatelessWidget {
   final ValueChanged<int?> onTargetChanged;
   final VoidCallback onChanged;
   final VoidCallback onDelete;
-  final VoidCallback onMoveUp;
-  final VoidCallback onMoveDown;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
 
   @override
   Widget build(BuildContext context) => Card(

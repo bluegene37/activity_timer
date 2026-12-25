@@ -184,11 +184,7 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.coffee,
-                            size: 48,
-                            color: palette.lead,
-                          ),
+                          Icon(Icons.coffee, size: 48, color: palette.lead),
                           const SizedBox(height: 16),
                           Text(
                             'Brew complete',

@@ -161,7 +161,11 @@ void main() {
     controller.toggle();
     expect(controller.isRunning.value, isTrue);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(cues.played, isEmpty, reason: 'missed alarms while paused are skipped');
+    expect(
+      cues.played,
+      isEmpty,
+      reason: 'missed alarms while paused are skipped',
+    );
     expect(controller.currentAlarmIndex.value, 2);
 
     controller.onClose();

@@ -275,7 +275,9 @@ void main() {
         )..onInit();
 
         await tester.pumpWidget(
-          MaterialApp(home: IntervalTimerScreen(timer: timer, controller: ctrl)),
+          MaterialApp(
+            home: IntervalTimerScreen(timer: timer, controller: ctrl),
+          ),
         );
         await tester.pump();
 
@@ -376,7 +378,10 @@ void main() {
         restored.restoreFromSnapshot(snapshot);
         expect(restored.isRunning.value, isFalse);
         expect(restored.pausedAt.value, DateTime(2026, 12, 23, 8, 0, 20));
-        expect(restored.untilNextAlarm, const Duration(minutes: 1, seconds: 40));
+        expect(
+          restored.untilNextAlarm,
+          const Duration(minutes: 1, seconds: 40),
+        );
 
         ctrl.onClose();
         restored.onClose();
@@ -714,9 +719,13 @@ void main() {
         );
         await tester.enterText(fields.at(0), '5');
         await tester.enterText(fields.at(1), '00');
-        await tester.tap(find.descendant(of: dialog, matching: find.text('AM')));
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.text('AM')),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.descendant(of: dialog, matching: find.text('OK')));
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.text('OK')),
+        );
         await tester.pumpAndSettle();
 
         expect(find.text('6:00 AM'), findsOneWidget);
@@ -826,7 +835,10 @@ void main() {
                     size: vp,
                     textScaler: TextScaler.linear(scale),
                   ),
-                  child: MaterialApp(theme: theme, home: const MainNavigation()),
+                  child: MaterialApp(
+                    theme: theme,
+                    home: const MainNavigation(),
+                  ),
                 ),
               );
               await tester.pump(const Duration(milliseconds: 100));

@@ -42,9 +42,14 @@ def _raw_ecdsa_p256_to_der(raw_sig: bytes) -> bytes:
 
 class TestVersionParsingAndMath(unittest.TestCase):
     def test_parse_repo_pubspec_version(self) -> None:
+        # Gene - Dec, 25, 2026: update expected repo marketing version to 1.0.6
+        # self.assertEqual(
+        #     resolver.parse_pubspec_version(str(REPO_ROOT / "pubspec.yaml")),
+        #     "1.0.5",
+        # )
         self.assertEqual(
             resolver.parse_pubspec_version(str(REPO_ROOT / "pubspec.yaml")),
-            "1.0.5",
+            "1.0.6",
         )
 
     def test_parse_pubspec_ignores_comments_and_quotes(self) -> None:

@@ -3,7 +3,8 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 // Gene - Dec, 21, 2026: check TargetPlatform for iOS silent-switch note
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
@@ -75,7 +76,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             left: 20.0,
             right: 20.0,
             top: 12.0,
-            bottom: 100.0,
+            // Gene - Dec, 25, 2026: match other tabs' bottom padding so stacked floaters don't cover Theme Preview
+            // bottom: 100.0,
+            bottom: 140.0,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -105,9 +108,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                         ),
                       ],
                     ),
-                    child: const Icon(
+                    // Gene - Dec, 25, 2026: use contrast-safe icon ink on primary gear badge
+                    // child: const Icon(
+                    //   CupertinoIcons.gear_alt_fill,
+                    //   color: Colors.white,
+                    //   size: 26,
+                    // ),
+                    child: Icon(
                       CupertinoIcons.gear_alt_fill,
-                      color: Colors.white,
+                      color: AppTheme.onColor(colorScheme.primary),
                       size: 26,
                     ),
                   ),
@@ -535,45 +544,54 @@ class _SettingsScreenState extends State<SettingsScreen>
                       //         ),
                       //       ),
                       // ),
+                      // Gene - Dec, 25, 2026: make the whole notification switch row tappable for >=48dp touch area
                       SignalBuilder(
                         builder:
                             (_) => MergeSemantics(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Sound Alerts',
-                                            style: textTheme.titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Play sound for step transitions and completed timers',
-                                            style: textTheme.bodySmall,
-                                          ),
-                                        ],
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  controller.toggleSound(
+                                    !appController.soundEnabled.value,
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Sound Alerts',
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Play sound for step transitions and completed timers',
+                                              style: textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    CupertinoSwitch(
-                                      value: appController.soundEnabled.value,
-                                      activeTrackColor: colorScheme.primary,
-                                      onChanged: (value) {
-                                        HapticFeedback.selectionClick();
-                                        controller.toggleSound(value);
-                                      },
-                                    ),
-                                  ],
+                                      CupertinoSwitch(
+                                        value: appController.soundEnabled.value,
+                                        activeTrackColor: colorScheme.primary,
+                                        onChanged: (value) {
+                                          HapticFeedback.selectionClick();
+                                          controller.toggleSound(value);
+                                        },
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -625,43 +643,53 @@ class _SettingsScreenState extends State<SettingsScreen>
                       SignalBuilder(
                         builder:
                             (_) => MergeSemantics(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Vibration',
-                                            style: textTheme.titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Vibrate when timer completes',
-                                            style: textTheme.bodySmall,
-                                          ),
-                                        ],
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  controller.toggleVibration(
+                                    !appController.vibrationEnabled.value,
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Vibration',
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Vibrate when timer completes',
+                                              style: textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    CupertinoSwitch(
-                                      value:
-                                          appController.vibrationEnabled.value,
-                                      activeTrackColor: colorScheme.primary,
-                                      onChanged: (value) {
-                                        HapticFeedback.selectionClick();
-                                        controller.toggleVibration(value);
-                                      },
-                                    ),
-                                  ],
+                                      CupertinoSwitch(
+                                        value:
+                                            appController
+                                                .vibrationEnabled
+                                                .value,
+                                        activeTrackColor: colorScheme.primary,
+                                        onChanged: (value) {
+                                          HapticFeedback.selectionClick();
+                                          controller.toggleVibration(value);
+                                        },
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -718,48 +746,58 @@ class _SettingsScreenState extends State<SettingsScreen>
                       SignalBuilder(
                         builder:
                             (_) => MergeSemantics(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Countdown Beeps (3-2-1)',
-                                            style: textTheme.titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Short ticks on final 3s of foreground activity steps',
-                                            style: textTheme.bodySmall,
-                                          ),
-                                        ],
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  controller.toggleCountdownBeeps(
+                                    !appController.countdownBeepsEnabled.value,
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Countdown Beeps (3-2-1)',
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Short ticks on final 3s of foreground activity steps',
+                                              style: textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    CupertinoSwitch(
-                                      key: const Key(
-                                        'settings-countdown-beeps',
+                                      CupertinoSwitch(
+                                        key: const Key(
+                                          'settings-countdown-beeps',
+                                        ),
+                                        value:
+                                            appController
+                                                .countdownBeepsEnabled
+                                                .value,
+                                        activeTrackColor: colorScheme.primary,
+                                        onChanged: (value) {
+                                          HapticFeedback.selectionClick();
+                                          controller.toggleCountdownBeeps(
+                                            value,
+                                          );
+                                        },
                                       ),
-                                      value:
-                                          appController
-                                              .countdownBeepsEnabled
-                                              .value,
-                                      activeTrackColor: colorScheme.primary,
-                                      onChanged: (value) {
-                                        HapticFeedback.selectionClick();
-                                        controller.toggleCountdownBeeps(value);
-                                      },
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -815,48 +853,58 @@ class _SettingsScreenState extends State<SettingsScreen>
                       SignalBuilder(
                         builder:
                             (_) => MergeSemantics(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 12,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            'Halfway Alert (50%)',
-                                            style: textTheme.titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'Gentle chime at midpoint of foreground activity steps',
-                                            style: textTheme.bodySmall,
-                                          ),
-                                        ],
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  controller.toggleHalfwayWarning(
+                                    !appController.halfwayWarningEnabled.value,
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Halfway Alert (50%)',
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Gentle chime at midpoint of foreground activity steps',
+                                              style: textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    CupertinoSwitch(
-                                      key: const Key(
-                                        'settings-halfway-warning',
+                                      CupertinoSwitch(
+                                        key: const Key(
+                                          'settings-halfway-warning',
+                                        ),
+                                        value:
+                                            appController
+                                                .halfwayWarningEnabled
+                                                .value,
+                                        activeTrackColor: colorScheme.primary,
+                                        onChanged: (value) {
+                                          HapticFeedback.selectionClick();
+                                          controller.toggleHalfwayWarning(
+                                            value,
+                                          );
+                                        },
                                       ),
-                                      value:
-                                          appController
-                                              .halfwayWarningEnabled
-                                              .value,
-                                      activeTrackColor: colorScheme.primary,
-                                      onChanged: (value) {
-                                        HapticFeedback.selectionClick();
-                                        controller.toggleHalfwayWarning(value);
-                                      },
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -891,7 +939,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   IconButton(
                                     icon: Icon(
                                       CupertinoIcons.play_circle_fill,
-                                      color: colorScheme.primary,
+                                      color: AppTheme.readableAccent(
+                                        colorScheme.primary,
+                                        isDark: isDark,
+                                      ),
                                       size: 28,
                                     ),
                                     onPressed: () {
@@ -1287,11 +1338,15 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildSectionHeader(String title, TextTheme textTheme) {
-    return Text(
-      title,
-      style: textTheme.titleSmall?.copyWith(
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.2,
+    // Gene - Dec, 25, 2026: mark section titles as headings for screen readers
+    return Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+        ),
       ),
     );
   }

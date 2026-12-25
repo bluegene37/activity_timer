@@ -320,8 +320,7 @@ class IntervalRunController {
     }
     final limit = math.min(futureTimes.length, maxPending);
     for (var i = 0; i < limit; i++) {
-      final isLastOneTime =
-          sortedDays.isEmpty && i == futureTimes.length - 1;
+      final isLastOneTime = sortedDays.isEmpty && i == futureTimes.length - 1;
       alarms.add(
         ScheduledAlarm(
           id: i % LocalNotificationAlarmScheduler.idSpaceSize,
@@ -416,32 +415,117 @@ class IntervalRunController {
   }
 
   // Gene - Dec, 21, 2026: support recurring OS triggers, future-day rollover alarms, and per-session mute
+  // List<ScheduledAlarm> pendingAlarms() {
+  //   if (_isSnoozeOnly) {
+  //     if (allAlarmTimes.isEmpty) {
+  //       return const <ScheduledAlarm>[];
+  //     }
+  //     return <ScheduledAlarm>[
+  //       ScheduledAlarm(
+  //         id: 0,
+  //         at: allAlarmTimes.last,
+  //         title: timer.name,
+  //         body: 'Snooze finished.',
+  //         sound: timer.alarmSound,
+  //         isCompletion: true,
+  //         payload: 'interval:${timer.id}',
+  //         muted: isMuted.value,
+  //       ),
+  //     ];
+  //   }
+  //
+  //   if (timer.isPointInTime && isRecurring && !_hasCustomSnooze) {
+  //     return buildPendingAlarmsForTimer(
+  //       timer,
+  //       _now(),
+  //       maxPending: LocalNotificationAlarmScheduler.maxPendingPerSession,
+  //       muted: isMuted.value,
+  //     );
+  //   }
+  // Gene - Dec, 25, 2026: keep repeating OS alarms scheduled when snoozing a recurring alert
   List<ScheduledAlarm> pendingAlarms() {
     if (_isSnoozeOnly) {
       if (allAlarmTimes.isEmpty) {
         return const <ScheduledAlarm>[];
       }
+      if (!isRecurring) {
+        return <ScheduledAlarm>[
+          ScheduledAlarm(
+            id: 0,
+            at: allAlarmTimes.last,
+            title: timer.name,
+            body: 'Snooze finished.',
+            sound: timer.alarmSound,
+            isCompletion: true,
+            payload: 'interval:${timer.id}',
+            muted: isMuted.value,
+          ),
+        ];
+      }
+      final snoozeId = IntervalSessionService.slotSize - 1;
       return <ScheduledAlarm>[
         ScheduledAlarm(
-          id: 0,
+          id: snoozeId,
           at: allAlarmTimes.last,
           title: timer.name,
           body: 'Snooze finished.',
           sound: timer.alarmSound,
-          isCompletion: true,
+          isCompletion: false,
           payload: 'interval:${timer.id}',
+          muted: isMuted.value,
+        ),
+        ...buildPendingAlarmsForTimer(
+          timer,
+          _now(),
+          maxPending: IntervalSessionService.slotSize - 1,
           muted: isMuted.value,
         ),
       ];
     }
 
-    if (timer.isPointInTime && isRecurring && !_hasCustomSnooze) {
-      return buildPendingAlarmsForTimer(
+    if (timer.isPointInTime && isRecurring) {
+      final now = _now();
+      final repeating = buildPendingAlarmsForTimer(
         timer,
-        _now(),
-        maxPending: LocalNotificationAlarmScheduler.maxPendingPerSession,
+        now,
+        maxPending: IntervalSessionService.slotSize - 5,
         muted: isMuted.value,
       );
+      if (!_hasCustomSnooze) {
+        return repeating;
+      }
+      final customSnoozes = <ScheduledAlarm>[];
+      var nextSnoozeId = IntervalSessionService.slotSize - 1;
+      for (
+        var i = currentAlarmIndex.value;
+        i < allAlarmTimes.length && customSnoozes.length < 5;
+        i++
+      ) {
+        final candidate = allAlarmTimes[i];
+        if (!candidate.isAfter(now)) {
+          continue;
+        }
+        final matchesRepeating = repeating.any(
+          (alarm) => alarm.at.isAtSameMomentAs(candidate),
+        );
+        if (matchesRepeating) {
+          continue;
+        }
+        customSnoozes.add(
+          ScheduledAlarm(
+            id: nextSnoozeId,
+            at: candidate,
+            title: timer.name,
+            body: 'Snooze finished.',
+            sound: timer.alarmSound,
+            isCompletion: false,
+            payload: 'interval:${timer.id}',
+            muted: isMuted.value,
+          ),
+        );
+        nextSnoozeId--;
+      }
+      return <ScheduledAlarm>[...customSnoozes, ...repeating];
     }
 
     final alarms = <ScheduledAlarm>[];
@@ -857,21 +941,33 @@ class IntervalRunController {
   //   unawaited(_syncBackgroundAlarms());
   // }
   // Gene - Dec, 21, 2026: roll recurring schedules onto the next active day instead of disarming them
+  // Gene - Dec, 25, 2026: roll recurring snooze-only sessions back into their repeating schedule instead of disarming
   void _advance() {
     if (currentAlarmIndex.value < allAlarmTimes.length - 1) {
       currentAlarmIndex.value += 1;
       nextAlarmTime.value = allAlarmTimes[currentAlarmIndex.value];
       segmentStartTime.value = allAlarmTimes[currentAlarmIndex.value - 1];
+      if (timer.isPointInTime &&
+          isRecurring &&
+          _hasCustomSnooze &&
+          currentAlarmIndex.value == allAlarmTimes.length - 1) {
+        _hasCustomSnooze = false;
+      }
+      _persistSessionIfActive();
+    } else if (isRecurring && _isSnoozeOnly) {
+      _logSessionCompletion();
+      _isSnoozeOnly = false;
+      _hasCustomSnooze = false;
+      _initialize();
+      isCompleted.value = false;
+      isRunning.value = true;
+      timer.isActive = true;
       _persistSessionIfActive();
     } else if (isRecurring && !_isSnoozeOnly && allAlarmTimes.isNotEmpty) {
       _logSessionCompletion();
       _hasCustomSnooze = false;
       final afterLast = allAlarmTimes.last.add(const Duration(seconds: 1));
-      var nextDay = DateTime(
-        afterLast.year,
-        afterLast.month,
-        afterLast.day,
-      );
+      var nextDay = DateTime(afterLast.year, afterLast.month, afterLast.day);
       if (allAlarmTimes.first.year == nextDay.year &&
           allAlarmTimes.first.month == nextDay.month &&
           allAlarmTimes.first.day == nextDay.day) {

@@ -138,7 +138,10 @@ class ActivityListScreen extends StatelessWidget {
                   IconButton(
                     icon: Icon(
                       CupertinoIcons.chart_bar_alt_fill,
-                      color: colorScheme.primary,
+                      color: AppTheme.readableAccent(
+                        colorScheme.primary,
+                        isDark: isDark,
+                      ),
                       size: 22,
                     ),
                     onPressed: () => _showStatsBottomSheet(context, controller),
@@ -283,7 +286,8 @@ class ActivityListScreen extends StatelessWidget {
                         },
                         style: SegmentedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                          visualDensity: VisualDensity.compact,
+                          // Gene - Dec, 25, 2026: keep SegmentedButton tall enough for 44pt tap targets
+                          // visualDensity: VisualDensity.compact,
                           selectedBackgroundColor: colorScheme.primary
                               .withValues(alpha: 0.18),
                           selectedForegroundColor: AppTheme.readableAccent(
@@ -327,13 +331,19 @@ class ActivityListScreen extends StatelessWidget {
                       icon: Icon(
                         CupertinoIcons.sparkles,
                         size: 16,
-                        color: colorScheme.primary,
+                        color: AppTheme.readableAccent(
+                          colorScheme.primary,
+                          isDark: isDark,
+                        ),
                       ),
                       label: Text(
                         'Explore Presets',
                         overflow: TextOverflow.ellipsis,
                         style: textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.primary,
+                          color: AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: isDark,
+                          ),
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -463,7 +473,10 @@ class ActivityListScreen extends StatelessWidget {
                                             'work' => 'WORK',
                                             _ => 'CUSTOM',
                                           },
-                                          categoryColor,
+                                          AppTheme.readableAccent(
+                                            categoryColor,
+                                            isDark: isDark,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -515,7 +528,12 @@ class ActivityListScreen extends StatelessWidget {
                                                     size: 18,
                                                     color:
                                                         action.isDestructive
-                                                            ? Colors.red
+                                                            ? (isDark
+                                                                ? Colors
+                                                                    .redAccent
+                                                                : const Color(
+                                                                  0xFFD70015,
+                                                                ))
                                                             : null,
                                                   ),
                                                   const SizedBox(width: 10),
@@ -523,8 +541,14 @@ class ActivityListScreen extends StatelessWidget {
                                                     action.label,
                                                     style:
                                                         action.isDestructive
-                                                            ? const TextStyle(
-                                                              color: Colors.red,
+                                                            ? TextStyle(
+                                                              color:
+                                                                  isDark
+                                                                      ? Colors
+                                                                          .redAccent
+                                                                      : const Color(
+                                                                        0xFFD70015,
+                                                                      ),
                                                             )
                                                             : null,
                                                   ),
@@ -856,15 +880,24 @@ class ActivityListScreen extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder:
-          (context) => DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.8,
-            maxChildSize: 0.95,
-            builder:
-                (context, scrollController) => DefaultTabController(
-                  length: 3,
-                  child: Padding(
+      builder: (sheetContext) {
+        // Gene - Dec, 25, 2026: replace shared TabBarView scrollController with one filtered list and add Close tooltip
+        String selectedPresetTab = 'all';
+        final isDark = theme.brightness == Brightness.dark;
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final visiblePresets =
+                selectedPresetTab == 'all'
+                    ? allPresets
+                    : allPresets
+                        .where((p) => p.category == selectedPresetTab)
+                        .toList();
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.8,
+              maxChildSize: 0.95,
+              builder:
+                  (context, scrollController) => Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20.0,
                       vertical: 12.0,
@@ -889,19 +922,22 @@ class ActivityListScreen extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Preset Library',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
+                            Expanded(
+                              child: Text(
+                                'Preset Library',
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                             IconButton(
+                              tooltip: 'Close',
                               icon: const Icon(
                                 CupertinoIcons.xmark_circle_fill,
                                 size: 22,
                               ),
                               color: colorScheme.onSurfaceVariant,
-                              onPressed: () => Navigator.pop(context),
+                              onPressed: () => Navigator.pop(sheetContext),
                             ),
                           ],
                         ),
@@ -910,50 +946,78 @@ class ActivityListScreen extends StatelessWidget {
                           style: theme.textTheme.bodyMedium,
                         ),
                         const SizedBox(height: 14),
-                        TabBar(
-                          labelColor: colorScheme.primary,
-                          indicatorColor: colorScheme.primary,
-                          unselectedLabelColor: colorScheme.onSurfaceVariant,
-                          tabs: const [
-                            Tab(text: 'All'),
-                            Tab(text: '⚡ Fitness'),
-                            Tab(text: '💼 Work'),
-                          ],
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 'all',
+                                label: Text(
+                                  'All',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              ButtonSegment(
+                                value: 'fitness',
+                                label: Text(
+                                  'Fitness',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              ButtonSegment(
+                                value: 'work',
+                                label: Text(
+                                  'Work',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                            selected: {selectedPresetTab},
+                            onSelectionChanged: (selection) {
+                              unawaited(HapticFeedback.selectionClick());
+                              setSheetState(() {
+                                selectedPresetTab = selection.first;
+                              });
+                            },
+                            style: SegmentedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              selectedBackgroundColor: colorScheme.primary
+                                  .withValues(alpha: 0.18),
+                              selectedForegroundColor: AppTheme.readableAccent(
+                                colorScheme.primary,
+                                isDark: isDark,
+                              ),
+                              side: BorderSide(
+                                color: AppTheme.separator(isDark: isDark),
+                                width: 0.8,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 14),
                         Expanded(
-                          child: TabBarView(
-                            children: [
-                              _buildPresetList(
-                                allPresets,
-                                controller,
-                                context,
-                                scrollController,
-                              ),
-                              _buildPresetList(
-                                allPresets
-                                    .where((p) => p.category == 'fitness')
-                                    .toList(),
-                                controller,
-                                context,
-                                scrollController,
-                              ),
-                              _buildPresetList(
-                                allPresets
-                                    .where((p) => p.category == 'work')
-                                    .toList(),
-                                controller,
-                                context,
-                                scrollController,
-                              ),
-                            ],
+                          child: _buildPresetList(
+                            visiblePresets,
+                            controller,
+                            sheetContext,
+                            scrollController,
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-          ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -1039,7 +1103,9 @@ class ActivityListScreen extends StatelessWidget {
                   Navigator.pop(context);
                 },
                 style: ElevatedButton.styleFrom(
-                  minimumSize: const Size(60, 36),
+                  // Gene - Dec, 25, 2026: bump preset Add button height to 44pt for iOS tap target compliance
+                  // minimumSize: const Size(60, 36),
+                  minimumSize: const Size(64, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
@@ -1123,6 +1189,7 @@ class ActivityListScreen extends StatelessWidget {
                                 ),
                               ),
                               IconButton(
+                                tooltip: 'Close',
                                 icon: const Icon(
                                   CupertinoIcons.xmark_circle_fill,
                                   size: 22,
@@ -1230,12 +1297,15 @@ class ActivityListScreen extends StatelessWidget {
                                   ),
                                   child: Column(
                                     children: [
-                                      const Text(
-                                        '⚡ Fitness Time',
+                                      Text(
+                                        'Fitness Time',
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
-                                          color: AppTheme.iosOrange,
+                                          color: AppTheme.readableAccent(
+                                            AppTheme.iosOrange,
+                                            isDark: isDark,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -1243,9 +1313,12 @@ class ActivityListScreen extends StatelessWidget {
                                         controller.formatTotalDuration(
                                           fitnessSeconds,
                                         ),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontWeight: FontWeight.w800,
-                                          color: AppTheme.iosOrange,
+                                          color: AppTheme.readableAccent(
+                                            AppTheme.iosOrange,
+                                            isDark: isDark,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1264,12 +1337,15 @@ class ActivityListScreen extends StatelessWidget {
                                   ),
                                   child: Column(
                                     children: [
-                                      const Text(
-                                        '💼 Work Time',
+                                      Text(
+                                        'Work Time',
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
-                                          color: AppTheme.iosBlue,
+                                          color: AppTheme.readableAccent(
+                                            AppTheme.iosBlue,
+                                            isDark: isDark,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -1277,9 +1353,12 @@ class ActivityListScreen extends StatelessWidget {
                                         controller.formatTotalDuration(
                                           workSeconds,
                                         ),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontWeight: FontWeight.w800,
-                                          color: AppTheme.iosBlue,
+                                          color: AppTheme.readableAccent(
+                                            AppTheme.iosBlue,
+                                            isDark: isDark,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -1325,12 +1404,27 @@ class ActivityListScreen extends StatelessWidget {
                                 ),
                                 child: Row(
                                   children: [
+                                    // Gene - Dec, 25, 2026: show coffee icon for completed brew sessions in history
+                                    // Icon(
+                                    //   session.sessionType == 'interval'
+                                    //       ? CupertinoIcons.stopwatch
+                                    //       : CupertinoIcons
+                                    //           .check_mark_circled_solid,
+                                    //   color: colorScheme.primary,
+                                    //   size: 20,
+                                    // ),
                                     Icon(
-                                      session.sessionType == 'interval'
-                                          ? CupertinoIcons.stopwatch
-                                          : CupertinoIcons
+                                      switch (session.sessionType) {
+                                        'brew' => Icons.coffee,
+                                        'interval' => CupertinoIcons.stopwatch,
+                                        _ =>
+                                          CupertinoIcons
                                               .check_mark_circled_solid,
-                                      color: colorScheme.primary,
+                                      },
+                                      color: AppTheme.readableAccent(
+                                        colorScheme.primary,
+                                        isDark: isDark,
+                                      ),
                                       size: 20,
                                     ),
                                     const SizedBox(width: 14),
@@ -1917,29 +2011,36 @@ class ActivityListScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              // Gene - Dec, 25, 2026: let Start Quick Timer button grow at large text scales
+              // SizedBox(
+              //   width: double.infinity,
+              //   height: 48,
+              //   child: ElevatedButton.icon(
               SizedBox(
                 width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  key: const Key('start-custom-quick-timer-button'),
-                  onPressed: () {
-                    final label = labelController.text.trim();
-                    Navigator.pop(sheetContext);
-                    _startQuickTimer(
-                      selectedDuration,
-                      customTitle: label.isEmpty ? null : label,
-                    );
-                  },
-                  icon: const Icon(CupertinoIcons.play_fill, size: 16),
-                  label: const Text(
-                    'Start Quick Timer',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: AppTheme.onColor(colorScheme.primary),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: ElevatedButton.icon(
+                    key: const Key('start-custom-quick-timer-button'),
+                    onPressed: () {
+                      final label = labelController.text.trim();
+                      Navigator.pop(sheetContext);
+                      _startQuickTimer(
+                        selectedDuration,
+                        customTitle: label.isEmpty ? null : label,
+                      );
+                    },
+                    icon: const Icon(CupertinoIcons.play_fill, size: 16),
+                    label: const Text(
+                      'Start Quick Timer',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: AppTheme.onColor(colorScheme.primary),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
                 ),

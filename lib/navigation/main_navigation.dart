@@ -138,6 +138,8 @@ class _MainNavigationState extends State<MainNavigation>
   }
 
   Future<void> _handleAppResumed() async {
+    // Gene - Dec, 25, 2026: replay any Hive-free background snooze/dismiss before onAppForegrounded touches alarms
+    await LocalNotificationAlarmScheduler.drainPendingBackgroundActionJournal();
     await LocalNotificationAlarmScheduler.onAppForegrounded();
     final playMissedActivity =
         LocalNotificationAlarmScheduler.consumeUnfiredCancelledOnResume(
@@ -433,57 +435,69 @@ class _MainNavigationState extends State<MainNavigation>
     required ColorScheme colorScheme,
   }) {
     final isSelected = _currentIndex == index;
-    final activeColor = colorScheme.primary;
+    // Gene - Dec, 25, 2026: keep active tab color contrast-safe and expose selected tab semantics
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // final activeColor = colorScheme.primary;
+    final activeColor = AppTheme.readableAccent(
+      colorScheme.primary,
+      isDark: isDark,
+    );
     final inactiveColor = colorScheme.onSurfaceVariant;
 
     return Expanded(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _onTabSelected(index),
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                isSelected ? selectedIcon : icon,
-                size: 24,
-                color: isSelected ? activeColor : inactiveColor,
-              ),
-              const SizedBox(height: 3),
-              // Gene - Nov, 14, 2026: Keep bottom tab label single-line with ellipsis at larger text scales.
-              // Text(
-              //   label,
-              //   textScaler: TextScaler.linear(
-              //     MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
-              //   ),
-              //   style: TextStyle(
-              //     fontSize: 10,
-              //     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              //     color: isSelected ? activeColor : inactiveColor,
-              //     letterSpacing: -0.1,
-              //   ),
-              // ),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                // The icon already carries the meaning, so the label is
-                // capped well below the system maximum: unbounded scaling
-                // pushes the nav strip over a third of the screen.
-                textScaler: TextScaler.linear(
-                  MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
-                ),
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+      child: Semantics(
+        selected: isSelected,
+        button: true,
+        label: '$label, tab ${index + 1} of 4',
+        excludeSemantics: true,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _onTabSelected(index),
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isSelected ? selectedIcon : icon,
+                  size: 24,
                   color: isSelected ? activeColor : inactiveColor,
-                  letterSpacing: -0.1,
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                // Gene - Nov, 14, 2026: Keep bottom tab label single-line with ellipsis at larger text scales.
+                // Text(
+                //   label,
+                //   textScaler: TextScaler.linear(
+                //     MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
+                //   ),
+                //   style: TextStyle(
+                //     fontSize: 10,
+                //     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                //     color: isSelected ? activeColor : inactiveColor,
+                //     letterSpacing: -0.1,
+                //   ),
+                // ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  // The icon already carries the meaning, so the label is
+                  // capped well below the system maximum: unbounded scaling
+                  // pushes the nav strip over a third of the screen.
+                  textScaler: TextScaler.linear(
+                    MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
+                  ),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected ? activeColor : inactiveColor,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -552,9 +566,14 @@ class _BrewFloater extends StatelessWidget {
                 //   horizontal: 14,
                 //   vertical: 10,
                 // ),
+                // padding: const EdgeInsets.symmetric(
+                //   horizontal: 14,
+                //   vertical: 8,
+                // ),
+                // Gene - Dec, 25, 2026: trim vertical padding so 44x44 close button keeps floater compact
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 8,
+                  vertical: 4,
                 ),
                 child: Row(
                   children: [
@@ -595,9 +614,14 @@ class _BrewFloater extends StatelessWidget {
                       key: const Key('brew-floater-close'),
                       icon: Icon(Icons.close, size: 16, color: palette.inkSoft),
                       padding: EdgeInsets.zero,
+                      // Gene - Dec, 25, 2026: enlarge close target to 44x44 for iOS tap target rules
+                      // constraints: const BoxConstraints(
+                      //   minWidth: 32,
+                      //   minHeight: 32,
+                      // ),
                       constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                        minWidth: 44,
+                        minHeight: 44,
                       ),
                       tooltip: 'End brew',
                       onPressed: session.clear,
@@ -636,6 +660,11 @@ class _IntervalFloater extends StatelessWidget {
     // Gene - Dec, 23, 2026: match orange paused accent used on interval cards and run screen
     final pausedAccent = AppTheme.readableAccent(
       AppTheme.iosOrange,
+      isDark: isDark,
+    );
+    // Gene - Dec, 25, 2026: keep interval floater accent readable on light and dark pills
+    final activeAccent = AppTheme.readableAccent(
+      colorScheme.primary,
       isDark: isDark,
     );
 
@@ -678,9 +707,14 @@ class _IntervalFloater extends StatelessWidget {
                 //   horizontal: 14,
                 //   vertical: 10,
                 // ),
+                // padding: const EdgeInsets.symmetric(
+                //   horizontal: 14,
+                //   vertical: 8,
+                // ),
+                // Gene - Dec, 25, 2026: trim vertical padding so 44x44 close button keeps floater compact
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 8,
+                  vertical: 4,
                 ),
                 child: Row(
                   children: [
@@ -689,7 +723,7 @@ class _IntervalFloater extends StatelessWidget {
                       size: 18,
                       // Gene - Dec, 23, 2026: show paused color and text on the interval floater
                       // color: colorScheme.primary,
-                      color: isRunning ? colorScheme.primary : pausedAccent,
+                      color: isRunning ? activeAccent : pausedAccent,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -717,7 +751,7 @@ class _IntervalFloater extends StatelessWidget {
                     Text(
                       isRunning ? _clock(controller.untilNextAlarm) : 'Paused',
                       style: TextStyle(
-                        color: isRunning ? colorScheme.primary : pausedAccent,
+                        color: isRunning ? activeAccent : pausedAccent,
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -732,9 +766,14 @@ class _IntervalFloater extends StatelessWidget {
                         color: colorScheme.onSurfaceVariant,
                       ),
                       padding: EdgeInsets.zero,
+                      // Gene - Dec, 25, 2026: enlarge close target to 44x44 for iOS tap target rules
+                      // constraints: const BoxConstraints(
+                      //   minWidth: 32,
+                      //   minHeight: 32,
+                      // ),
                       constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                        minWidth: 44,
+                        minHeight: 44,
                       ),
                       tooltip: 'End interval timer',
                       onPressed: session.clear,
@@ -766,6 +805,12 @@ class _ActivityFloater extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = ActivitySessionService();
     final colorScheme = Theme.of(context).colorScheme;
+    // Gene - Dec, 25, 2026: keep activity floater accent readable on light and dark pills
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeAccent = AppTheme.readableAccent(
+      colorScheme.primary,
+      isDark: isDark,
+    );
 
     return SignalBuilder(
       builder: (_) {
@@ -805,17 +850,18 @@ class _ActivityFloater extends StatelessWidget {
                 //   horizontal: 14,
                 //   vertical: 10,
                 // ),
+                // padding: const EdgeInsets.symmetric(
+                //   horizontal: 14,
+                //   vertical: 8,
+                // ),
+                // Gene - Dec, 25, 2026: trim vertical padding so 44x44 close button keeps floater compact
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
-                  vertical: 8,
+                  vertical: 4,
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      CupertinoIcons.timer,
-                      size: 18,
-                      color: colorScheme.primary,
-                    ),
+                    Icon(CupertinoIcons.timer, size: 18, color: activeAccent),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -835,7 +881,7 @@ class _ActivityFloater extends StatelessWidget {
                       style: TextStyle(
                         color:
                             controller.isRunning.value
-                                ? colorScheme.primary
+                                ? activeAccent
                                 : colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
@@ -851,9 +897,14 @@ class _ActivityFloater extends StatelessWidget {
                         color: colorScheme.onSurfaceVariant,
                       ),
                       padding: EdgeInsets.zero,
+                      // Gene - Dec, 25, 2026: enlarge close target to 44x44 for iOS tap target rules
+                      // constraints: const BoxConstraints(
+                      //   minWidth: 32,
+                      //   minHeight: 32,
+                      // ),
                       constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                        minWidth: 44,
+                        minHeight: 44,
                       ),
                       tooltip: 'End routine',
                       onPressed: session.clear,

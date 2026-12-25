@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- Gene - Dec, 21, 2026: add 1.0.6 release notes -->
+<!-- Gene - Dec, 25, 2026: update 1.0.6 notes with interval card redesign, pause fix, isolate sync, accessibility fixes, and drop inaccurate battery prompt note -->
+<!--
 ## [1.0.6] - 2026-12-21
 
 ### Added
@@ -23,6 +25,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed interval recurrence rollover, one-time alert disarming, duplicate alert firing, and foreground versus background alert suppression.
 - **Run Screen Lifecycle and Audio**:
   - Fixed run-screen recovery after backgrounding or resuming the app, along with wake-lock and audio focus handling.
+-->
+## [1.0.6] - 2026-12-25
+
+### Added
+- **Settings Developer Link**:
+  - Tapping the Developer row in Settings opens `genexis.dev` in the default browser, with a fallback message if the link cannot open.
+- **Alert Permission Checks**:
+  - Added in-app checks and shortcuts for iOS and Android notification permissions, Android exact alarms, and Android lock-screen full-screen alerts.
+- **Interval Status Cards**:
+  - Replaced the interval card toggle switch with clear Running and Paused status badges plus Start, Open, and Stop buttons.
+- **iOS CI Entitlement Check**:
+  - Added a build-time check for TestFlight and release workflows that strips the Time Sensitive Notifications entitlement only when the provisioning profile does not include it yet.
+
+### Fixed
+- **Background Snooze and Dismiss Sync**:
+  - Routed background notification actions back to the running main isolate (with a journal fallback when frozen) so Snooze and Dismiss stay in sync across resume without concurrent Hive writes.
+- **Interval Pause, Recurrence, and Alarm Limits**:
+  - Froze paused countdowns on interval timers, kept recurring schedules armed after snoozing, kept background-armed interval slots intact on resume, rescheduled armed slots when sound or vibration settings change, and capped interval windows at 1440 alarms.
+- **Alert Scheduling and Notification Handling**:
+  - Fixed iOS and Android background notification scheduling, timezone handling, notification sound channels, and foreground versus background alert suppression across routines, intervals, and coffee brew timers.
+- **Run Screen, History, and Accessibility**:
+  - Fixed Restart Activity to start right away, cleared active sessions if all steps are deleted, fixed tab switching in the Preset Library sheet, showed a coffee icon for completed brews in history, raised light and dark accent contrast, expanded floater close and weekday tap targets to 44pt, and added missing modal close labels and screen-reader semantics.
 
 <!-- Gene - Dec, 6, 2026: add 1.0.5 release notes and move Dec 6 entries from 1.0.4 -->
 ## [1.0.5] - 2026-12-06

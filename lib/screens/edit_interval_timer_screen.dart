@@ -205,6 +205,18 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
     if (!_formKey.currentState!.validate()) {
       return;
     }
+    // Gene - Dec, 25, 2026: block saving interval windows with more than maxAlarmsPerWindow alarms
+    if (!_isPointInTime &&
+        _estimatedAlarms > IntervalTimer.maxAlarmsPerWindow) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Too many alarms in this time range (max ${IntervalTimer.maxAlarmsPerWindow}). Increase the interval or shorten the range.',
+          ),
+        ),
+      );
+      return;
+    }
 
     final defaultName = _isPointInTime ? 'Time Alert' : 'New Interval Timer';
     final finalName =
@@ -306,7 +318,12 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
             child: Text(
               'SAVE',
               style: TextStyle(
-                color: colorScheme.primary,
+                // Gene - Dec, 25, 2026: keep SAVE label contrast-safe on light and dark themes
+                // color: colorScheme.primary,
+                color: AppTheme.readableAccent(
+                  colorScheme.primary,
+                  isDark: isDark,
+                ),
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.5,
               ),
@@ -463,11 +480,15 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                     });
                   },
                   style: SegmentedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    // Gene - Dec, 25, 2026: keep SegmentedButton tall enough for 44pt tap targets
+                    // visualDensity: VisualDensity.compact,
                     selectedBackgroundColor: colorScheme.primary.withValues(
                       alpha: 0.18,
                     ),
-                    selectedForegroundColor: colorScheme.primary,
+                    selectedForegroundColor: AppTheme.readableAccent(
+                      colorScheme.primary,
+                      isDark: isDark,
+                    ),
                     side: BorderSide(
                       color: AppTheme.separator(isDark: isDark),
                       width: 0.8,
@@ -800,7 +821,10 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                                 icon: Icon(
                                   CupertinoIcons.plus,
                                   size: 16,
-                                  color: colorScheme.primary,
+                                  color: AppTheme.readableAccent(
+                                    colorScheme.primary,
+                                    isDark: isDark,
+                                  ),
                                 ),
                                 onPressed: () {
                                   unawaited(HapticFeedback.selectionClick());
@@ -882,7 +906,10 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                           ),
                           child: Icon(
                             CupertinoIcons.info_circle,
-                            color: colorScheme.primary,
+                            color: AppTheme.readableAccent(
+                              colorScheme.primary,
+                              isDark: isDark,
+                            ),
                             size: 18,
                           ),
                         ),
@@ -914,9 +941,12 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                             color: AppTheme.iosBlue.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             CupertinoIcons.bell_fill,
-                            color: AppTheme.iosBlue,
+                            color: AppTheme.readableAccent(
+                              AppTheme.iosBlue,
+                              isDark: isDark,
+                            ),
                             size: 18,
                           ),
                         ),
@@ -926,9 +956,25 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        // Gene - Dec, 25, 2026: warn when the estimated count passes the window cap
+                        // subtitle: Text(
+                        //   '$_totalAlarms ${_totalAlarms == 1 ? 'alarm' : 'alarms'} will be triggered',
+                        //   style: textTheme.bodySmall,
+                        // ),
                         subtitle: Text(
-                          '$_totalAlarms ${_totalAlarms == 1 ? 'alarm' : 'alarms'} will be triggered',
-                          style: textTheme.bodySmall,
+                          !_isPointInTime &&
+                                  _estimatedAlarms >
+                                      IntervalTimer.maxAlarmsPerWindow
+                              ? '$_estimatedAlarms alarms (exceeds max ${IntervalTimer.maxAlarmsPerWindow})'
+                              : '$_totalAlarms ${_totalAlarms == 1 ? 'alarm' : 'alarms'} will be triggered',
+                          style: textTheme.bodySmall?.copyWith(
+                            color:
+                                !_isPointInTime &&
+                                        _estimatedAlarms >
+                                            IntervalTimer.maxAlarmsPerWindow
+                                    ? colorScheme.error
+                                    : null,
+                          ),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 18,
@@ -941,24 +987,51 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
               ),
               const SizedBox(height: 32),
 
+              // Gene - Dec, 25, 2026: allow button to grow with large text and use contrast-safe text color
+              // SizedBox(
+              //   width: double.infinity,
+              //   height: 50,
+              //   child: ElevatedButton(
+              //     onPressed: () {
+              //       HapticFeedback.selectionClick();
+              //       _saveTimer();
+              //     },
+              //     style: ElevatedButton.styleFrom(
+              //       backgroundColor: colorScheme.primary,
+              //       foregroundColor: Colors.white,
+              //       shape: RoundedRectangleBorder(
+              //         borderRadius: BorderRadius.circular(12),
+              //       ),
+              //     ),
+              //     child: const Text(
+              //       'Save Interval Timer',
+              //       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              //     ),
+              //   ),
+              // ),
               SizedBox(
                 width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: () {
-                    HapticFeedback.selectionClick();
-                    _saveTimer();
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 50),
+                  child: ElevatedButton(
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      _saveTimer();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: AppTheme.onColor(colorScheme.primary),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                  ),
-                  child: const Text(
-                    'Save Interval Timer',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    child: const Text(
+                      'Save Interval Timer',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -971,11 +1044,15 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
   }
 
   Widget _buildSectionHeader(String title, TextTheme textTheme) {
-    return Text(
-      title,
-      style: textTheme.titleSmall?.copyWith(
-        fontWeight: FontWeight.w700,
-        letterSpacing: -0.2,
+    // Gene - Dec, 25, 2026: mark section titles as headings for screen readers
+    return Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+        ),
       ),
     );
   }
@@ -1009,23 +1086,25 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
     });
   }
 
+  // Gene - Dec, 25, 2026: keep quick time chips at full tap target size and contrast-safe text color
   Widget _buildQuickTimeChip({
     required String label,
     required VoidCallback onTap,
     required ColorScheme colorScheme,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ActionChip(
       label: Text(
         label,
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          color: colorScheme.primary,
+          color: AppTheme.readableAccent(colorScheme.primary, isDark: isDark),
         ),
       ),
       backgroundColor: colorScheme.primary.withValues(alpha: 0.12),
       side: BorderSide.none,
-      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
       onPressed: onTap,
     );
   }
@@ -1035,14 +1114,14 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
     ColorScheme colorScheme,
     TextTheme textTheme,
   ) {
-    const days = <(int, String)>[
-      (DateTime.monday, 'M'),
-      (DateTime.tuesday, 'T'),
-      (DateTime.wednesday, 'W'),
-      (DateTime.thursday, 'T'),
-      (DateTime.friday, 'F'),
-      (DateTime.saturday, 'S'),
-      (DateTime.sunday, 'S'),
+    const days = <(int, String, String)>[
+      (DateTime.monday, 'M', 'Monday'),
+      (DateTime.tuesday, 'T', 'Tuesday'),
+      (DateTime.wednesday, 'W', 'Wednesday'),
+      (DateTime.thursday, 'T', 'Thursday'),
+      (DateTime.friday, 'F', 'Friday'),
+      (DateTime.saturday, 'S', 'Saturday'),
+      (DateTime.sunday, 'S', 'Sunday'),
     ];
 
     return DecoratedBox(
@@ -1059,42 +1138,73 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            // Gene - Dec, 25, 2026: give weekday buttons 44x44 targets, focusable InkWell, full day semantics, and contrast-safe text
+            // Row(
+            //   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            //   children: [
+            //     for (final (weekday, shortLabel) in days)
+            //       GestureDetector(
+            //         key: Key('weekday-chip-$weekday'),
+            //         onTap: () { ... },
+            //         child: Container(width: 36, height: 36, ...),
+            //       ),
+            //   ],
+            // ),
+            Wrap(
+              spacing: 4,
+              runSpacing: 6,
               children: [
-                for (final (weekday, shortLabel) in days)
-                  GestureDetector(
-                    key: Key('weekday-chip-$weekday'),
-                    onTap: () {
-                      unawaited(HapticFeedback.selectionClick());
-                      setState(() {
-                        if (_activeDays.contains(weekday)) {
-                          _activeDays.remove(weekday);
-                        } else {
-                          _activeDays.add(weekday);
-                        }
-                      });
-                    },
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color:
-                            _activeDays.contains(weekday)
-                                ? colorScheme.primary
-                                : colorScheme.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        shortLabel,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color:
-                              _activeDays.contains(weekday)
-                                  ? Colors.white
-                                  : colorScheme.onSurfaceVariant,
+                for (final (weekday, shortLabel, fullLabel) in days)
+                  Semantics(
+                    button: true,
+                    selected: _activeDays.contains(weekday),
+                    label: fullLabel,
+                    excludeSemantics: true,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        key: Key('weekday-chip-$weekday'),
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          unawaited(HapticFeedback.selectionClick());
+                          setState(() {
+                            if (_activeDays.contains(weekday)) {
+                              _activeDays.remove(weekday);
+                            } else {
+                              _activeDays.add(weekday);
+                            }
+                          });
+                        },
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color:
+                                    _activeDays.contains(weekday)
+                                        ? colorScheme.primary
+                                        : colorScheme.surfaceContainerHighest,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                shortLabel,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      _activeDays.contains(weekday)
+                                          ? AppTheme.onColor(
+                                            colorScheme.primary,
+                                          )
+                                          : colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -1177,6 +1287,18 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
   //       intervalValue: _intervalValue,
   //       intervalType: _intervalType,
   //     ).totalAlarms;
+  // Gene - Dec, 25, 2026: expose uncapped estimated count for save validation
+  int get _estimatedAlarms =>
+      IntervalTimer(
+        name: '',
+        startTime: _startTime,
+        endTime: _isPointInTime ? _startTime : _endTime,
+        intervalValue: _intervalValue,
+        intervalType: _intervalType,
+        isPointInTime: _isPointInTime,
+        activeDays: _activeDays,
+      ).estimatedAlarmCount;
+
   int get _totalAlarms =>
       IntervalTimer(
         name: '',

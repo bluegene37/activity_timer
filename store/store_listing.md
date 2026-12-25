@@ -109,6 +109,8 @@ timer,interval timer,workout timer,hiit,tabata,routine,coffee timer,pour over,st
 
 ---
 
+<!-- Gene - Dec, 25, 2026: replace outdated USE_EXACT_ALARM note with SCHEDULE_EXACT_ALARM and USE_FULL_SCREEN_INTENT -->
+<!--
 ## Google Play Console: Exact Alarm Declaration (`USE_EXACT_ALARM`)
 
 When prompted on the App Content → Exact Alarms page in Play Console:
@@ -116,6 +118,13 @@ When prompted on the App Content → Exact Alarms page in Play Console:
 1. **Category:** Choose **Alarms or Timers**.
 2. **Core Use Case Explanation:**  
    > "Activity Timer is a dedicated workout interval, routine, and coffee pour-over timer. The USE_EXACT_ALARM permission is critical to ensure that time-sensitive interval transitions and completion alerts ring at the exact second configured by the user, even when the device is in Doze or deep sleep mode."
+-->
+## Google Play Console: Exact Alarm & Full-Screen Intent Permissions
+
+`android/app/src/main/AndroidManifest.xml` uses `SCHEDULE_EXACT_ALARM` and `USE_FULL_SCREEN_INTENT` (it does not declare `USE_EXACT_ALARM`).
+
+1. **Exact Alarms (`SCHEDULE_EXACT_ALARM`):** Users can grant or revoke exact timing from Android Settings. If Play Console asks why it is declared, explain that interval transitions and countdown completion alerts need second-level accuracy even in Doze mode.
+2. **Full-Screen Intent (`USE_FULL_SCREEN_INTENT`):** Declared only for lock-screen completion alerts on Android 14+. If Play Console asks for a core use case, select **Alarms and Timers**.
 
 ---
 
@@ -170,6 +179,13 @@ When prompted on the App Content → Exact Alarms page in Play Console:
 - **Contact Information:** `<Your Name>` (`support@genexis.dev`).
 - **Notes for Reviewer:**  
   > "Activity Timer is an offline utility timer application designed for workouts, habits, and specialty coffee brewing. All routines, intervals, and pour-over timers operate completely offline without user accounts or external network connectivity. Sound cues and timer transitions trigger both in-foreground and via local notifications when backgrounded."
+
+<!-- Gene - Dec, 25, 2026: add 1.0.6 release notes above 1.0.4 history -->
+### What's New in 1.0.6 (App Store Connect & Google Play Release Notes)
+> - **Interval Cards & Pause Fix:** Clear Running and Paused status badges with Start, Open, and Stop buttons on every interval card, plus paused countdowns now stay frozen until you resume.
+> - **Notification & Permission Reliability:** In-app checks for notification, exact-alarm, and Android lock-screen full-screen alert permissions, plus fixes keeping background Snooze, Dismiss, and recurring alerts in sync.
+> - **Settings Developer Link:** Tapping Developer in Settings now opens `genexis.dev` in your browser.
+> - **Accessibility & Polish:** Better light and dark contrast, larger tap targets on floater close and weekday chips, cleaner Preset Library tab switching, a coffee icon for brew history, and safer interval alarm count limits.
 
 <!-- Gene - Dec, 2, 2026: Added App Store What's New in 1.0.4 copy and corrected Export Compliance guidance for ITSAppUsesNonExemptEncryption = false -->
 ### ✨ What's New in 1.0.4 (App Store Connect Release Notes)

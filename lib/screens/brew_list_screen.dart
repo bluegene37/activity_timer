@@ -67,9 +67,28 @@ class BrewListScreen extends StatelessWidget {
                   children: [
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Text(
-                        'Brew Library',
-                        style: TextStyle(fontSize: 22, color: palette.ink),
+                      // Gene - Dec, 25, 2026: add labeled close button for keyboard and screen reader users
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Brew Library',
+                              style: TextStyle(
+                                fontSize: 22,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            icon: Icon(
+                              CupertinoIcons.xmark_circle_fill,
+                              size: 22,
+                              color: palette.inkSoft,
+                            ),
+                            onPressed: () => Navigator.pop(sheetContext),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 12),

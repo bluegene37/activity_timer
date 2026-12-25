@@ -985,7 +985,9 @@ class IntervalTimerListScreen extends StatelessWidget {
                                 SizedBox(
                                   width: double.infinity,
                                   child: ElevatedButton.icon(
-                                    key: Key('interval-start-button-${timer.id}'),
+                                    key: Key(
+                                      'interval-start-button-${timer.id}',
+                                    ),
                                     onPressed: () => _startIntervalTimer(timer),
                                     icon: const Icon(
                                       CupertinoIcons.play_fill,

@@ -161,34 +161,35 @@ void main() {
     expect(UiMessenger().recorder, isEmpty);
   });
 
-  testWidgets('tapping Developer row shows fallback message when launch fails', (
-    tester,
-  ) async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('dev.genexis.activitytimer/platform'),
-          (call) async {
-            if (call.method == 'openUrl') {
-              return false;
-            }
-            return null;
-          },
-        );
-    final messages = <String>[];
-    UiMessenger().recorder = messages;
-    setUpLocator();
+  testWidgets(
+    'tapping Developer row shows fallback message when launch fails',
+    (tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('dev.genexis.activitytimer/platform'),
+            (call) async {
+              if (call.method == 'openUrl') {
+                return false;
+              }
+              return null;
+            },
+          );
+      final messages = <String>[];
+      UiMessenger().recorder = messages;
+      setUpLocator();
 
-    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pumpAndSettle();
 
-    final linkTile = find.byKey(const Key('settings-developer-link'));
-    await tester.scrollUntilVisible(linkTile, 200);
+      final linkTile = find.byKey(const Key('settings-developer-link'));
+      await tester.scrollUntilVisible(linkTile, 200);
 
-    await tester.tap(linkTile);
-    await tester.pumpAndSettle();
+      await tester.tap(linkTile);
+      await tester.pumpAndSettle();
 
-    expect(messages, contains('Could not open genexis.dev'));
-  });
+      expect(messages, contains('Could not open genexis.dev'));
+    },
+  );
 
   testWidgets(
     'Developer link renders without overflow at 320x568 @ 2.0x text scale',

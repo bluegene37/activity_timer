@@ -736,7 +736,14 @@ class ActivityRunController {
   //   unawaited(_syncBackgroundAlarms());
   //   unawaited(_persistSession());
   // }
-  void advance({int overshootMs = 0, bool playCue = true}) {
+  // Gene - Dec, 25, 2026: allow skipping alarm sync and save when restoreFromSnapshot is about to call start()
+  // void advance({int overshootMs = 0, bool playCue = true}) {
+  void advance({
+    int overshootMs = 0,
+    bool playCue = true,
+    bool syncAlarms = true,
+    bool persist = true,
+  }) {
     var index = currentIndex.value;
     var carry = overshootMs;
     var loops = loopCount.value;
@@ -773,8 +780,12 @@ class ActivityRunController {
     // Gene - Nov, 8, 2026: Reset halfway cue flag when advancing to a new step.
     _halfwayCuePlayed = remainingMs.value <= currentDurationMs ~/ 2;
     _deadline = _now().add(Duration(milliseconds: remainingMs.value));
-    unawaited(_syncBackgroundAlarms());
-    unawaited(_persistSession());
+    if (syncAlarms) {
+      unawaited(_syncBackgroundAlarms());
+    }
+    if (persist) {
+      unawaited(_persistSession());
+    }
   }
 
   // Gene - Nov, 8, 2026: Restart ticker cleanly in skipToNext when running without calling start() a second time after advance() already synced alarms.
@@ -1624,10 +1635,23 @@ class ActivityRunController {
         start();
         return;
       }
-      advance(overshootMs: overshootMs - d0, playCue: false);
+      // Gene - Dec, 25, 2026: skip redundant alarm sync and save here because start() runs right below
+      // advance(overshootMs: overshootMs - d0, playCue: false);
+      advance(
+        overshootMs: overshootMs - d0,
+        playCue: false,
+        syncAlarms: false,
+        persist: false,
+      );
     } else {
       currentIndex.value = initialIndex.clamp(0, timers.length - 1);
-      advance(overshootMs: overshootMs, playCue: false);
+      // advance(overshootMs: overshootMs, playCue: false);
+      advance(
+        overshootMs: overshootMs,
+        playCue: false,
+        syncAlarms: false,
+        persist: false,
+      );
     }
 
     if (!isCompleted.value) {

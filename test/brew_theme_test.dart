@@ -16,7 +16,9 @@ void main() {
     final palette = BrewTheme.paletteFor(Brightness.dark);
     expect(palette.paper, const Color(0xFF1B1815));
     expect(palette.ink, const Color(0xFFF2EDE3));
-    expect(palette.lead, const Color(0xFFD9614A));
+    // Gene - Dec, 25, 2026: lifted dark brew accent for >=4.5:1 contrast on paperRaised
+    // expect(palette.lead, const Color(0xFFD9614A));
+    expect(palette.lead, const Color(0xFFDF6A53));
   });
 
   test('theme uses Literata and paints the paper background', () {

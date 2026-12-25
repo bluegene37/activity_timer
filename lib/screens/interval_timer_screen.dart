@@ -200,7 +200,10 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                     color:
                         _c.isMuted.value
                             ? colorScheme.onSurfaceVariant
-                            : colorScheme.primary,
+                            : AppTheme.readableAccent(
+                              colorScheme.primary,
+                              isDark: theme.brightness == Brightness.dark,
+                            ),
                     size: 20,
                   ),
                   onPressed: () {
@@ -998,11 +1001,16 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                                         size: 14,
                                         color:
                                             isPastAlarm
-                                                ? AppTheme.iosGreen
+                                                ? AppTheme.readableAccent(
+                                                  AppTheme.iosGreen,
+                                                  isDark:
+                                                      colorScheme.brightness ==
+                                                      Brightness.dark,
+                                                )
                                                 : isCurrentAlarm
                                                 ? readablePrimary
                                                 : colorScheme.onSurfaceVariant
-                                                    .withValues(alpha: 0.4),
+                                                    .withValues(alpha: 0.72),
                                       ),
                                     ],
                                   ),
@@ -1294,9 +1302,9 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
               ),
               const SizedBox(height: 24),
               // Gene - Nov, 8, 2026: Added Snooze +5m button on the completed interval/time-alert screen.
-              SizedBox(
-                width: 260,
-                height: 46,
+              // Gene - Dec, 25, 2026: use minWidth/minHeight so completion buttons grow cleanly with large text
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 260, minHeight: 46),
                 child: OutlinedButton.icon(
                   key: const Key('interval-snooze-5m'),
                   onPressed: () {
@@ -1313,9 +1321,8 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              SizedBox(
-                width: 260,
-                height: 50,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 260, minHeight: 50),
                 child: ElevatedButton.icon(
                   onPressed: () {
                     HapticFeedback.selectionClick();

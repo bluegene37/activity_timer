@@ -141,47 +141,52 @@ class _ColorSelectorState extends State<ColorSelector> {
               //             : null,
               //   ),
               // );
+              // Gene - Dec, 25, 2026: use InkWell inside Material so keyboard focus reaches color swatches
               return Semantics(
                 button: true,
                 selected: isSelected,
                 label: '${_colorNames[index]} accent color',
                 excludeSemantics: true,
-                child: GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      _selectedColor = color;
-                    });
-                    widget.onColorSelected(color);
-                  },
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isSelected ? Colors.white : Colors.transparent,
-                        width: 2.5,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _selectedColor = color;
+                      });
+                      widget.onColorSelected(color);
+                    },
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 4,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: color.withValues(
-                            alpha: isSelected ? 0.45 : 0.2,
-                          ),
-                          blurRadius: isSelected ? 8 : 4,
-                          offset: const Offset(0, 2),
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected ? Colors.white : Colors.transparent,
+                          width: 2.5,
                         ),
-                      ],
+                        boxShadow: [
+                          BoxShadow(
+                            color: color.withValues(
+                              alpha: isSelected ? 0.45 : 0.2,
+                            ),
+                            blurRadius: isSelected ? 8 : 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child:
+                          isSelected
+                              ? Icon(Icons.check, color: iconColor, size: 20)
+                              : null,
                     ),
-                    child:
-                        isSelected
-                            ? Icon(Icons.check, color: iconColor, size: 20)
-                            : null,
                   ),
                 ),
               );

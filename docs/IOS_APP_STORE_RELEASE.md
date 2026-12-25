@@ -1,7 +1,8 @@
 <!-- Gene - Dec, 2, 2026: Updated iOS App Store Production Release Guide from 1.0.3 to 1.0.4+6, scrubbed hardcoded Apple Team ID, corrected Export Compliance guidance, and added iOS notification sound bundling & Time-Sensitive entitlement verification -->
-# Activity Timer — iOS App Store Production Release Guide
+<!-- Gene - Dec, 25, 2026: update iOS release guide to 1.0.6+10 and include Android closed testing dispatch commands -->
+# Activity Timer - iOS App Store Production Release Guide
 
-This document provides complete, step-by-step instructions for launching **Activity Timer** (`1.0.4`, build `1.0.4+6`) in production on the Apple App Store.
+This document provides step-by-step instructions for launching **Activity Timer** (`1.0.6`, build `1.0.6+10`) on the Apple App Store and shipping Android Closed Testing (`alpha`).
 
 ---
 
@@ -14,8 +15,8 @@ This document provides complete, step-by-step instructions for launching **Activ
 | **App Name** | `Activity Timer: Routine & Brew` (30 / 30 chars; Home Screen icon stays `Activity Timer`) |
 | **Subtitle** | `Offline HIIT & interval alerts` (30 / 30 chars) |
 | **Bundle ID** | `dev.genexis.activitytimer` |
-| **Release Version** | `1.0.4` (`pubspec.yaml`: `1.0.4+6`) |
-| **Git Tag** | `v1.0.4+6` (or `v1.0.4` for clean semver tag) |
+| **Release Version** | `1.0.6` (`pubspec.yaml`: `1.0.6+10`) |
+| **Git Tag** | `v1.0.6+10` (or `v1.0.6` for clean semver tag) |
 | **Apple Developer Team** | `<YOUR_APPLE_TEAM_ID>` *(configured locally in gitignored `ios/Flutter/LocalSigning.xcconfig` and extracted automatically in CI from `BUILD_PROVISION_PROFILE_BASE64`)* |
 | **Device Family** | Universal (`iPhone` & `iPad`) |
 | **Minimum OS** | iOS 15.0 |
@@ -37,8 +38,9 @@ This document provides complete, step-by-step instructions for launching **Activ
 - **Export Compliance:** `ITSAppUsesNonExemptEncryption = false` pre-declared in `ios/Runner/Info.plist`.
 - **Swift Package Manager:** iOS plugins (`audioplayers_darwin`, `flutter_local_notifications`, `package_info_plus`, `wakelock_plus`) resolved via Flutter 3.50.0 SPM (`FlutterGeneratedPluginSwiftPackage`).
 
+<!-- Gene - Dec, 25, 2026: note that Runner.entitlements exists and CI strips time-sensitive until profile includes it -->
 > [!NOTE]
-> **Optional Capability — Time Sensitive Notifications:** `AlarmScheduler` schedules alerts with `InterruptionLevel.timeSensitive`. Without the `com.apple.developer.usernotifications.time-sensitive` entitlement, iOS delivers notifications normally as `.active` (no crash or App Review issue). If you want alarms to break through iOS Focus modes / Scheduled Summary, enable **Time Sensitive Notifications** on the `dev.genexis.activitytimer` App ID in Apple Developer Portal, regenerate your App Store Distribution provisioning profile, update the `BUILD_PROVISION_PROFILE_BASE64` GitHub Secret, and add `Runner.entitlements` with `com.apple.developer.usernotifications.time-sensitive = true`.
+> **Optional Capability - Time Sensitive Notifications:** `AlarmScheduler` schedules alerts with `InterruptionLevel.timeSensitive`. `ios/Runner/Runner.entitlements` enables `com.apple.developer.usernotifications.time-sensitive`, and `scripts/ios_sync_entitlements.py` automatically strips it in CI if the active provisioning profile does not include it yet so signing still passes. Enable **Time Sensitive Notifications** on the `dev.genexis.activitytimer` App ID in Apple Developer Portal, regenerate the App Store Distribution provisioning profile, and update `BUILD_PROVISION_PROFILE_BASE64` to turn it on.
 
 ---
 
@@ -91,10 +93,16 @@ flutter build ipa --release --no-codesign --obfuscate --split-debug-info=build/s
 ```
 
 ### Step 2: Trigger Automated CI Release Pipeline
-Dispatch the GitHub Actions production release workflow from terminal (or push tag `v1.0.4+6`):
+Dispatch the GitHub Actions production release workflow from terminal (or push tag `v1.0.6+10`):
 ```bash
-# Build, sign with Apple Distribution Profile, and upload directly to App Store Connect / TestFlight:
-gh workflow run release.yml -f platform=ios
+# Final iOS App Store submission + Android Closed Testing (alpha):
+gh workflow run release.yml -f platform=all -f ios_distribution=submit -f track=alpha
+
+# Or stage iOS App Store metadata/build without submitting yet + Android Closed Testing:
+gh workflow run release.yml -f platform=all -f ios_distribution=prepare -f track=alpha
+
+# Or iOS App Store only:
+gh workflow run release.yml -f platform=ios -f ios_distribution=submit
 ```
 
 To monitor the workflow in real time:
@@ -116,8 +124,8 @@ Once the GitHub Actions build finishes and Apple finishes processing the build (
 2. **Select Activity Timer:**  
    Click on **Activity Timer** (`dev.genexis.activitytimer`).
 
-3. **Create or Open Version `1.0.4`:**  
-   - Under iOS App on the left sidebar, open **1.0.4 Prepare for Submission** (or click **+** to create version `1.0.4`).
+3. **Create or Open Version `1.0.6`:**  
+   - Under iOS App on the left sidebar, open **1.0.6 Prepare for Submission** (or click **+** to create version `1.0.6`).
 
 4. **Upload Screenshots:**  
    <!-- Gene - Dec, 2, 2026: use new full-bleed iphone_6.9 (1320x2868) and genuine ipad_13 (2064x2752) captures -->
@@ -134,11 +142,11 @@ Once the GitHub Actions build finishes and Apple finishes processing the build (
    - **Support URL:** `https://genexis.dev`
    - **Marketing URL:** `https://genexis.dev`
    - **Privacy Policy URL:** `https://genexis.dev/privacy`
-   - **Description & What's New in 1.0.4:** Copy from `store/store_listing.md`.
+   - **Description & What's New in 1.0.6:** Copy from `store/store_listing.md` (or `CHANGELOG.md` `## [1.0.6]`).
 
 6. **Select the Uploaded Build:**  
    - Scroll down to the **Build** section.  
-   - Click **+ Select Build**, choose version `1.0.4` (build `60+` from CI), and click **Done**.  
+   - Click **+ Select Build**, choose version `1.0.6` (build `60+` from CI), and click **Done**.  
    - **Export Compliance:** `ITSAppUsesNonExemptEncryption` is set to `false` in `Info.plist`, so App Store Connect clears compliance automatically. If ever prompted manually, select **None of the algorithms mentioned above / No** (the app is 100% offline with zero custom encryption).
 
 7. **App Review Information:**  

@@ -70,12 +70,44 @@ class AppTheme {
     return blackContrast >= whiteContrast ? Colors.black : Colors.white;
   }
 
+  // Gene - Dec, 25, 2026: adjust lightness until accent hits >= 4.8:1 contrast on light or dark card surfaces
+  // static Color readableAccent(Color accent, {required bool isDark}) {
+  //   if (!isDark && accent.computeLuminance() > 0.22) {
+  //     final hsl = HSLColor.fromColor(accent);
+  //     return hsl.withLightness(0.25).toColor();
+  //   }
+  //   return accent;
+  // }
+  static double _contrastRatio(Color a, Color b) {
+    final lumA = a.computeLuminance();
+    final lumB = b.computeLuminance();
+    final lighter = lumA > lumB ? lumA : lumB;
+    final darker = lumA > lumB ? lumB : lumA;
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
   static Color readableAccent(Color accent, {required bool isDark}) {
-    if (!isDark && accent.computeLuminance() > 0.22) {
-      final hsl = HSLColor.fromColor(accent);
-      return hsl.withLightness(0.25).toColor();
+    final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+    if (_contrastRatio(accent, surface) >= 4.8) {
+      return accent;
     }
-    return accent;
+    var hsl = HSLColor.fromColor(accent);
+    final step = isDark ? 0.02 : -0.02;
+    while (true) {
+      final nextLightness = (hsl.lightness + step).clamp(
+        isDark ? 0.0 : 0.16,
+        isDark ? 0.86 : 1.0,
+      );
+      if (nextLightness == hsl.lightness) {
+        break;
+      }
+      hsl = hsl.withLightness(nextLightness);
+      final candidate = hsl.toColor();
+      if (_contrastRatio(candidate, surface) >= 4.8) {
+        return candidate;
+      }
+    }
+    return hsl.toColor();
   }
 
   // Modern iOS Typography (SF Pro style with tightened tracking)
@@ -224,6 +256,8 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           elevation: 0,
+          // Gene - Dec, 25, 2026: use contrast-safe accent text on light outlined buttons
+          foregroundColor: readableAccent(primaryColor, isDark: false),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(borderRadius),
@@ -323,6 +357,8 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           elevation: 0,
+          // Gene - Dec, 25, 2026: use contrast-safe accent text on dark outlined buttons
+          foregroundColor: readableAccent(primaryColor, isDark: true),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(borderRadius),

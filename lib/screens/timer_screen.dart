@@ -211,7 +211,10 @@ class _TimerScreenState extends State<TimerScreen> {
                   color:
                       _c.isMuted.value
                           ? colorScheme.onSurfaceVariant
-                          : colorScheme.primary,
+                          : AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: theme.brightness == Brightness.dark,
+                          ),
                   size: 20,
                 ),
                 onPressed: () {
@@ -242,8 +245,13 @@ class _TimerScreenState extends State<TimerScreen> {
                       : CupertinoIcons.repeat,
                   color:
                       _c.loopEnabled.value
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                          ? AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: theme.brightness == Brightness.dark,
+                          )
+                          : colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.72,
+                          ),
                   size: 20,
                 ),
                 onPressed: () {
@@ -1609,7 +1617,10 @@ class _TimerScreenState extends State<TimerScreen> {
                 child: Text(
                   'Loops completed: ${_c.loopCount.value}',
                   style: textTheme.titleSmall?.copyWith(
-                    color: colorScheme.primary,
+                    color: AppTheme.readableAccent(
+                      colorScheme.primary,
+                      isDark: colorScheme.brightness == Brightness.dark,
+                    ),
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1653,13 +1664,31 @@ class _TimerScreenState extends State<TimerScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              width: 260,
-              height: 50,
+            // Gene - Dec, 25, 2026: start the routine right away on Restart and let button expand for large text
+            // SizedBox(
+            //   width: 260,
+            //   height: 50,
+            //   child: ElevatedButton.icon(
+            //     onPressed: () {
+            //       HapticFeedback.selectionClick();
+            //       _c.reset();
+            //     },
+            //     icon: const Icon(CupertinoIcons.restart, size: 18),
+            //     label: const Text('Restart Activity'),
+            //     style: ElevatedButton.styleFrom(
+            //       shape: RoundedRectangleBorder(
+            //         borderRadius: BorderRadius.circular(14),
+            //       ),
+            //     ),
+            //   ),
+            // ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 260, minHeight: 50),
               child: ElevatedButton.icon(
                 onPressed: () {
                   HapticFeedback.selectionClick();
                   _c.reset();
+                  _c.start();
                 },
                 icon: const Icon(CupertinoIcons.restart, size: 18),
                 label: const Text('Restart Activity'),

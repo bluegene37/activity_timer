@@ -43,7 +43,9 @@ abstract final class BrewTheme {
     paperDeep: Color(0xFF15120F),
     ink: Color(0xFFF2EDE3),
     inkSoft: Color(0xFFB8B0A2),
-    lead: Color(0xFFD9614A),
+    // Gene - Dec, 25, 2026: bump dark lead slightly so contrast against paperRaised clears 4.5:1
+    // lead: Color(0xFFD9614A),
+    lead: Color(0xFFDF6A53),
     hairline: Color(0x33F2EDE3),
   );
 

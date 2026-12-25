@@ -1,5 +1,9 @@
 import 'dart:async';
+// Gene - Dec, 25, 2026: import convert, isolate, and IsolateNameServer for background action handoff
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' as ui show IsolateNameServer;
 
 // Gene - Nov, 06, 2026: Commented out unnecessary foundation.dart import since widgets.dart already exports foundation elements.
 // Gene - Nov, 22, 2026: Expose MethodChannel and visibleForTesting alongside PlatformException/rootBundle for timezone lookup, system settings launch, and test resets.
@@ -25,6 +29,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../controllers/interval_run_controller.dart';
 import '../hive_registrar.g.dart';
 import '../models/activity_timer.dart';
 import '../models/alarm_sound.dart';
@@ -46,20 +51,70 @@ import 'interval_session_service.dart';
 import 'ui_messenger.dart';
 
 // Gene - Dec, 21, 2026: handle Dismiss and Snooze 5m in a background isolate without forcing the app open
+// @pragma('vm:entry-point')
+// Future<void> notificationTapBackground(NotificationResponse response) async {
+//   try {
+//     WidgetsFlutterBinding.ensureInitialized();
+//     await Hive.initFlutter();
+//     try {
+//       Hive.registerAdapters();
+//     } catch (_) {}
+//     final db = DatabaseService();
+//     await db.init();
+//     await AppSettings().loadSettings();
+//     tz_data.initializeTimeZones();
+//     await LocalNotificationAlarmScheduler.configureLocalTimeZoneForBackground();
+//     await LocalNotificationAlarmScheduler.handleBackgroundAction(response);
+//   } catch (_) {}
+// }
+// Gene - Dec, 25, 2026: route background actions to live main isolate or journal fallback to avoid dual-isolate Hive writes
 @pragma('vm:entry-point')
 Future<void> notificationTapBackground(NotificationResponse response) async {
   try {
+    final mainPort = ui.IsolateNameServer.lookupPortByName(
+      LocalNotificationAlarmScheduler.bgActionPortName,
+    );
+    if (mainPort != null) {
+      final replyPort = ReceivePort();
+      try {
+        mainPort.send(<String, Object?>{
+          'payload': response.payload,
+          'actionId': response.actionId,
+          'notificationId': response.id,
+          'replyPort': replyPort.sendPort,
+        });
+        final ack = await replyPort.first.timeout(const Duration(seconds: 2));
+        if (ack == true) {
+          return;
+        }
+      } catch (_) {
+        // Main isolate was frozen or timed out; fall through to Hive-free handler.
+      } finally {
+        replyPort.close();
+      }
+      await LocalNotificationAlarmScheduler.handleBackgroundActionWithoutHive(
+        response,
+      );
+      return;
+    }
+
     WidgetsFlutterBinding.ensureInitialized();
     await Hive.initFlutter();
     try {
       Hive.registerAdapters();
     } catch (_) {}
     final db = DatabaseService();
-    await db.init();
-    await AppSettings().loadSettings();
-    tz_data.initializeTimeZones();
-    await LocalNotificationAlarmScheduler.configureLocalTimeZoneForBackground();
-    await LocalNotificationAlarmScheduler.handleBackgroundAction(response);
+    try {
+      await db.init();
+      await AppSettings().loadSettings();
+      tz_data.initializeTimeZones();
+      await LocalNotificationAlarmScheduler.configureLocalTimeZoneForBackground();
+      await LocalNotificationAlarmScheduler.handleBackgroundAction(response);
+    } finally {
+      try {
+        await db.closeBoxes();
+      } catch (_) {}
+    }
   } catch (_) {}
 }
 
@@ -260,6 +315,8 @@ class _PluginScheduleState {
       <int, DateTime Function()>{};
   // Gene - Dec, 23, 2026: track each block's slotSize so background flushes don't wipe sibling interval slots
   final Map<int, int> slotSizeByBlock = <int, int>{};
+  // Gene - Dec, 25, 2026: remember whether each block opts out of foreground deferral
+  final Map<int, bool> deferWhileForegroundByBlock = <int, bool>{};
   // Gene - Dec, 21, 2026: track unfired alarms cancelled on resume so Dart plays the missed cue
   final Map<int, bool> unfiredAlarmCancelledOnResume = <int, bool>{};
   Future<bool>? permissionRequestInFlight;
@@ -300,6 +357,16 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   // Gene - Nov, 14, 2026: Added iOS notification category identifiers so Snooze/Dismiss action buttons appear on Darwin notifications and Brew alerts omit Snooze.
   static const String alarmCategoryId = 'alarm_actions';
   static const String brewCategoryId = 'brew_actions';
+  // Gene - Dec, 25, 2026: port and journal constants for safe main-isolate notification action handoff
+  static const String bgActionPortName =
+      'dev.genexis.activitytimer/bg_notif_actions';
+  static const String _bgJournalFileName = 'bg_notification_action.json';
+  static ReceivePort? _mainActionPort;
+  static Directory? _journalDirOverrideForTesting;
+
+  @visibleForTesting
+  static set journalDirOverrideForTesting(Directory? dir) =>
+      _journalDirOverrideForTesting = dir;
 
   /// How many notification ids one session type owns. Every scheduler gets
   /// its own block because an activity routine, a brew, and an interval
@@ -383,10 +450,125 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       state.deferredAlarmsByBlock.clear();
       state.clockByBlock.clear();
       state.slotSizeByBlock.clear();
+      // Gene - Dec, 25, 2026: clear per-block deferral map, action port, and journal dir override between tests
+      state.deferWhileForegroundByBlock.clear();
       state.unfiredAlarmCancelledOnResume.clear();
       state.permissionRequestInFlight = null;
       state.permissionGranted = false;
       state.hasPromptedPermission = false;
+    }
+    _journalDirOverrideForTesting = null;
+    ui.IsolateNameServer.removePortNameMapping(bgActionPortName);
+    _mainActionPort?.close();
+    _mainActionPort = null;
+  }
+
+  // Gene - Dec, 25, 2026: register main isolate ReceivePort so background action isolates defer Hive writes to us
+  static void registerMainIsolateActionPort({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) {
+    _mainActionPort?.close();
+    _mainActionPort = null;
+    ui.IsolateNameServer.removePortNameMapping(bgActionPortName);
+    final port = ReceivePort();
+    _mainActionPort = port;
+    ui.IsolateNameServer.registerPortWithName(port.sendPort, bgActionPortName);
+    port.listen((dynamic message) async {
+      if (message is! Map) {
+        return;
+      }
+      final replyPort = message['replyPort'];
+      var handled = false;
+      try {
+        await handlePayload(
+          message['payload'] as String?,
+          actionId: message['actionId'] as String?,
+          notificationId: (message['notificationId'] as num?)?.toInt(),
+          plugin: plugin,
+        );
+        handled = true;
+      } catch (_) {}
+      if (replyPort is SendPort) {
+        try {
+          replyPort.send(handled);
+        } catch (_) {}
+      }
+    });
+  }
+
+  static Future<File> _resolveJournalFile() async {
+    final dir =
+        _journalDirOverrideForTesting ?? await getApplicationSupportDirectory();
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    return File('${dir.path}/$_bgJournalFileName');
+  }
+
+  static Future<void> writeBackgroundActionJournal({
+    required String payload,
+    required String actionId,
+    int? notificationId,
+    DateTime? timestamp,
+  }) async {
+    try {
+      final file = await _resolveJournalFile();
+      final encoded = jsonEncode(<String, Object?>{
+        'payload': payload,
+        'actionId': actionId,
+        'notificationId': notificationId,
+        'timestampMs': (timestamp ?? DateTime.now()).millisecondsSinceEpoch,
+      });
+      final tempFile = File('${file.path}.tmp');
+      try {
+        await tempFile.writeAsString(encoded, flush: true);
+        await tempFile.rename(file.path);
+      } catch (_) {
+        await file.writeAsString(encoded, flush: true);
+      }
+    } catch (_) {}
+  }
+
+  static Future<bool> drainPendingBackgroundActionJournal({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    try {
+      final file = await _resolveJournalFile();
+      if (!file.existsSync()) {
+        return false;
+      }
+      final raw = await file.readAsString();
+      try {
+        await file.delete();
+      } catch (_) {}
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return false;
+      }
+      final payload = decoded['payload'] as String?;
+      final actionId = decoded['actionId'] as String?;
+      final notificationId = (decoded['notificationId'] as num?)?.toInt();
+      final timestampMs = (decoded['timestampMs'] as num?)?.toInt();
+      if (payload == null || actionId == null) {
+        return false;
+      }
+      if (timestampMs != null) {
+        final age = DateTime.now().difference(
+          DateTime.fromMillisecondsSinceEpoch(timestampMs),
+        );
+        if (age > const Duration(hours: 24)) {
+          return false;
+        }
+      }
+      await handlePayload(
+        payload,
+        actionId: actionId,
+        notificationId: notificationId,
+        plugin: plugin,
+      );
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -439,16 +621,30 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         IntervalSessionService.slotSize,
       ));
     }
+    // Gene - Dec, 25, 2026: skip background-armed interval slots when clearing unfired alarms on resume
+    // if (state.pendingByBlock.containsKey(intervalIdBase) ||
+    //     state.deferredAlarmsByBlock.containsKey(intervalIdBase)) {
+    //   targets.add((intervalIdBase, idSpaceSize));
+    // }
+    // for (final (blockBase, blockSize) in targets) {
     if (state.pendingByBlock.containsKey(intervalIdBase) ||
         state.deferredAlarmsByBlock.containsKey(intervalIdBase)) {
-      targets.add((intervalIdBase, idSpaceSize));
+      if (state.deferWhileForegroundByBlock[intervalIdBase] != false &&
+          state.slotSizeByBlock[intervalIdBase] !=
+              IntervalSessionService.slotSize) {
+        targets.add((intervalIdBase, idSpaceSize));
+      }
     }
     for (final (blockBase, blockSize) in targets) {
+      if (state.deferWhileForegroundByBlock[blockBase] == false) {
+        continue;
+      }
       final blockScheduler = LocalNotificationAlarmScheduler(
         plugin: target,
         idBase: blockBase,
         slotSize: blockSize,
-        clock: state.clockByBlock[blockBase] ?? state.clockByBlock[intervalIdBase],
+        clock:
+            state.clockByBlock[blockBase] ?? state.clockByBlock[intervalIdBase],
       );
       await blockScheduler._serialize(() async {
         try {
@@ -457,16 +653,10 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
               defaultTargetPlatform == TargetPlatform.android
                   ? await blockScheduler._cancelUnfiredPending(
                     trackDueCancellations: true,
-                    sweepNestedBlocks:
-                        blockBase == intervalIdBase &&
-                        blockSize == idSpaceSize &&
-                        activeIntervalId == null,
+                    sweepNestedBlocks: false,
                   )
                   : await blockScheduler._cancelImminentPendingForIos(
-                    sweepNestedBlocks:
-                        blockBase == intervalIdBase &&
-                        blockSize == idSpaceSize &&
-                        activeIntervalId == null,
+                    sweepNestedBlocks: false,
                   );
           if (cancelledDue) {
             state.unfiredAlarmCancelledOnResume[blockBase] = true;
@@ -560,9 +750,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         } catch (_) {}
         return NotificationPermissionStatus(
           notificationsEnabled:
-              perms == null
-                  ? null
-                  : (perms.isEnabled && perms.isAlertEnabled),
+              perms == null ? null : (perms.isEnabled && perms.isAlertEnabled),
           exactAlarmsEnabled: null,
           iosAlertsEnabled: perms?.isAlertEnabled,
           iosSoundsEnabled: perms?.isSoundEnabled,
@@ -854,6 +1042,113 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   //     }
   //   }
   // }
+  // Gene - Dec, 25, 2026: fallback handler that skips Hive when the main isolate is frozen, then journals for resume
+  static Future<void> handleBackgroundActionWithoutHive(
+    NotificationResponse response, {
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    final payload = response.payload;
+    final actionId = response.actionId;
+    if (payload == null || actionId == null) {
+      return;
+    }
+    if (actionId != snooze5mActionId && actionId != dismissActionId) {
+      return;
+    }
+    final p = plugin ?? _defaultPlugin;
+    final notificationId = response.id;
+    if (notificationId != null) {
+      try {
+        await p.cancel(id: notificationId);
+      } catch (_) {}
+    }
+
+    final parts = payload.split(':');
+    final entityId =
+        parts.length > 1 && parts[1].isNotEmpty
+            ? parts.sublist(1).join(':')
+            : null;
+
+    if (actionId == dismissActionId) {
+      if (payload.startsWith('activity')) {
+        await LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: activityIdBase,
+          deferWhileForeground: false,
+        ).cancelAll();
+      } else if (payload.startsWith('interval')) {
+        final base =
+            entityId != null
+                ? IntervalSessionService().slotBaseFor(entityId)
+                : intervalIdBase;
+        final size =
+            entityId != null ? IntervalSessionService.slotSize : idSpaceSize;
+        await LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: base,
+          slotSize: size,
+          deferWhileForeground: false,
+        ).cancelAll();
+      } else if (payload.startsWith('brew')) {
+        await LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: brewIdBase,
+          deferWhileForeground: false,
+        ).cancelAll();
+      }
+    } else if (actionId == snooze5mActionId) {
+      tz_data.initializeTimeZones();
+      await configureLocalTimeZoneForBackground();
+      final snoozeAt = DateTime.now().add(const Duration(minutes: 5));
+      if (payload.startsWith('activity')) {
+        await LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: activityIdBase,
+          deferWhileForeground: false,
+        ).schedule([
+          ScheduledAlarm(
+            id: 1,
+            at: snoozeAt,
+            title: 'Activity Timer',
+            body: 'Snooze finished.',
+            sound: AppSettings().defaultAlarmSound,
+            isCompletion: true,
+            payload: payload,
+          ),
+        ]);
+      } else if (payload.startsWith('interval')) {
+        final base =
+            entityId != null
+                ? IntervalSessionService().slotBaseFor(entityId)
+                : intervalIdBase;
+        final size =
+            entityId != null ? IntervalSessionService.slotSize : idSpaceSize;
+        await LocalNotificationAlarmScheduler(
+          plugin: p,
+          idBase: base,
+          slotSize: size,
+          deferWhileForeground: false,
+        ).schedule([
+          ScheduledAlarm(
+            id: size - 1,
+            at: snoozeAt,
+            title: 'Interval Timer',
+            body: 'Snooze finished.',
+            sound: AppSettings().defaultAlarmSound,
+            isCompletion: false,
+            payload: payload,
+          ),
+        ]);
+      }
+    }
+
+    await writeBackgroundActionJournal(
+      payload: payload,
+      actionId: actionId,
+      notificationId: notificationId,
+    );
+  }
+
   // Gene - Dec, 21, 2026: process Dismiss and Snooze 5m in a background isolate without launching the UI
   static Future<void> handleBackgroundAction(
     NotificationResponse response, {
@@ -998,22 +1293,75 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
               : intervalIdBase;
       final size =
           entityId != null ? IntervalSessionService.slotSize : idSpaceSize;
+      // Gene - Dec, 25, 2026: keep recurring interval alarms scheduled when snoozing from a background isolate
+      // final scheduler = LocalNotificationAlarmScheduler(
+      //   plugin: p,
+      //   idBase: base,
+      //   slotSize: size,
+      // );
+      // await scheduler.schedule([
+      //   ScheduledAlarm(
+      //     id: 0,
+      //     at: snoozeAt,
+      //     title: timer?.name ?? 'Interval Timer',
+      //     body: 'Snooze finished.',
+      //     sound: timer?.alarmSound ?? AppSettings().defaultAlarmSound,
+      //     isCompletion: true,
+      //     payload: payload,
+      //   ),
+      // ]);
+      // if (timer != null) {
+      //   await db.saveActiveIntervalSession({
+      //     'timerId': timer.id,
+      //     'timerJson': timer.toJson(),
+      //     'startedAtMs': now.millisecondsSinceEpoch,
+      //     'isRunning': true,
+      //     'isCompleted': false,
+      //     'currentAlarmIndex': 0,
+      //     'allAlarmTimesMs': <int>[snoozeAt.millisecondsSinceEpoch],
+      //     'nextAlarmTimeMs': snoozeAt.millisecondsSinceEpoch,
+      //     'segmentStartTimeMs': now.millisecondsSinceEpoch,
+      //     'isMuted': false,
+      //   });
+      // }
       final scheduler = LocalNotificationAlarmScheduler(
         plugin: p,
         idBase: base,
         slotSize: size,
+        deferWhileForeground: false,
       );
-      await scheduler.schedule([
-        ScheduledAlarm(
-          id: 0,
-          at: snoozeAt,
-          title: timer?.name ?? 'Interval Timer',
-          body: 'Snooze finished.',
-          sound: timer?.alarmSound ?? AppSettings().defaultAlarmSound,
-          isCompletion: true,
-          payload: payload,
-        ),
-      ]);
+      if (timer != null && timer.activeDays.isNotEmpty) {
+        final recurringAlarms =
+            IntervalRunController.buildPendingAlarmsForTimer(
+              timer,
+              now,
+              maxPending: size - 1,
+            );
+        await scheduler.schedule([
+          ScheduledAlarm(
+            id: size - 1,
+            at: snoozeAt,
+            title: timer.name,
+            body: 'Snooze finished.',
+            sound: timer.alarmSound,
+            isCompletion: false,
+            payload: payload,
+          ),
+          ...recurringAlarms,
+        ]);
+      } else {
+        await scheduler.schedule([
+          ScheduledAlarm(
+            id: 0,
+            at: snoozeAt,
+            title: timer?.name ?? 'Interval Timer',
+            body: 'Snooze finished.',
+            sound: timer?.alarmSound ?? AppSettings().defaultAlarmSound,
+            isCompletion: true,
+            payload: payload,
+          ),
+        ]);
+      }
       if (timer != null) {
         await db.saveActiveIntervalSession({
           'timerId': timer.id,
@@ -1026,6 +1374,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           'nextAlarmTimeMs': snoozeAt.millisecondsSinceEpoch,
           'segmentStartTimeMs': now.millisecondsSinceEpoch,
           'isMuted': false,
+          'isSnoozeOnly': true,
         });
       }
     }
@@ -1077,11 +1426,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           timerId: entityId,
         );
         if (active != null) {
-          _openRunScreen(
-            Routes.intervalTimer,
-            active.timer,
-            active.timer.id,
-          );
+          _openRunScreen(Routes.intervalTimer, active.timer, active.timer.id);
         }
         return;
       }
@@ -1113,10 +1458,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         _openRunScreen(Routes.timer, active.sequence, active.sequence.id);
         return;
       }
-      final fallback =
-          await ActivitySessionService().resolveSequenceForNavigation(
-            sequenceId: entityId,
-          );
+      final fallback = await ActivitySessionService()
+          .resolveSequenceForNavigation(sequenceId: entityId);
       if (fallback != null) {
         _openRunScreen(Routes.timer, fallback, fallback.id);
       }
@@ -1452,6 +1795,9 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       if (isProdPlugin && defaultTargetPlatform == TargetPlatform.android) {
         await DatabaseService().setAndroidChannelsV3Ready();
       }
+    }
+    if (isProdPlugin && _mainActionPort == null) {
+      registerMainIsolateActionPort(plugin: _plugin);
     }
     await _installDarwinSounds();
     _initialized = true;
@@ -1877,6 +2223,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       //   return;
       // }
       _state.slotSizeByBlock[idBase] = slotSize;
+      // Gene - Dec, 25, 2026: save deferWhileForeground so resume skips background-armed interval slots
+      _state.deferWhileForegroundByBlock[idBase] = deferWhileForeground;
       if (defaultTargetPlatform == TargetPlatform.android &&
           _state.appInForeground &&
           deferWhileForeground) {
@@ -2265,6 +2613,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     try {
       _state.deferredAlarmsByBlock.remove(idBase);
       _state.slotSizeByBlock.remove(idBase);
+      // Gene - Dec, 25, 2026: clear per-block deferral flag on cancelAll
+      _state.deferWhileForegroundByBlock.remove(idBase);
       await _init();
       await _cancelUnfiredPending();
     } catch (_) {}

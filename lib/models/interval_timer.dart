@@ -269,6 +269,18 @@ class IntervalTimer extends HiveObject {
     return nextAlarmTime.isAfter(endTime) ? endTime : nextAlarmTime;
   }
 
+  // Gene - Dec, 25, 2026: cap generated alarms per window so seconds-mode ranges don't blow up memory or Hive
+  static const int maxAlarmsPerWindow = 1440;
+
+  int get estimatedAlarmCount {
+    if (isPointInTime ||
+        !endTime.isAfter(startTime) ||
+        intervalInSeconds <= 0) {
+      return 1;
+    }
+    return (endTime.difference(startTime).inSeconds ~/ intervalInSeconds) + 1;
+  }
+
   /// Every alarm time between [startTime] and [endTime], inclusive of the start.
   List<DateTime> getAllAlarmTimes() {
     if (isPointInTime ||
@@ -280,7 +292,8 @@ class IntervalTimer extends HiveObject {
     final alarmTimes = <DateTime>[startTime];
 
     var nextAlarm = startTime.add(step);
-    while (!nextAlarm.isAfter(endTime)) {
+    while (!nextAlarm.isAfter(endTime) &&
+        alarmTimes.length < maxAlarmsPerWindow) {
       alarmTimes.add(nextAlarm);
       nextAlarm = nextAlarm.add(step);
     }
