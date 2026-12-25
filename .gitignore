@@ -105,3 +105,5 @@ ios/Flutter/LocalSigning.xcconfig
 ios/ExportOptions.plist
 graphify-out/
 .omg/
+# Gene - Dec, 25, 2026: keep local AI planning docs out of git
+docs/superpowers/

@@ -454,54 +454,83 @@ class _StepRow extends StatelessWidget {
               ),
             ],
           ),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  key: Key('brew-step-$index-seconds'),
-                  initialValue: step.seconds.toString(),
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Seconds'),
-                  // Gene - Nov, 14, 2026: Add accessibility tooltips to step reorder and delete IconButtons, and store 0 when step seconds input is invalid/cleared so Save catches it.
-                  // onChanged: (value) {
-                  //   step.seconds = int.tryParse(value) ?? step.seconds;
-                  //   onChanged();
-                  // },
-                  onChanged: (value) {
-                    step.seconds = int.tryParse(value.trim()) ?? 0;
-                    onChanged();
-                  },
+          // Gene - Dec, 25, 2026: stack Pour-to field onto its own row on narrow widths or large text scale so labels don't clip
+          // Row(
+          //   children: [
+          //     Expanded(child: TextFormField(... 'Seconds' ...)),
+          //     const SizedBox(width: 12),
+          //     Expanded(child: TextFormField(... 'Pour to (g)' ...)),
+          //     const SizedBox(width: 12),
+          //     Expanded(child: TextFormField(... 'Pour secs' ...)),
+          //   ],
+          // ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final secondsField = TextFormField(
+                key: Key('brew-step-$index-seconds'),
+                initialValue: step.seconds.toString(),
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Seconds'),
+                // Gene - Nov, 14, 2026: Add accessibility tooltips to step reorder and delete IconButtons, and store 0 when step seconds input is invalid/cleared so Save catches it.
+                // onChanged: (value) {
+                //   step.seconds = int.tryParse(value) ?? step.seconds;
+                //   onChanged();
+                // },
+                onChanged: (value) {
+                  step.seconds = int.tryParse(value.trim()) ?? 0;
+                  onChanged();
+                },
+              );
+              // The key carries the gram value so the field redraws when the
+              // dose changes and every target rescales.
+              final targetField = TextFormField(
+                key: Key('brew-step-$index-target-$targetGrams'),
+                initialValue: targetGrams?.toString() ?? '',
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Pour to (g)',
+                  helperText: 'blank = no pour',
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                // The key carries the gram value so the field redraws when the
-                // dose changes and every target rescales.
-                child: TextFormField(
-                  key: Key('brew-step-$index-target-$targetGrams'),
-                  initialValue: targetGrams?.toString() ?? '',
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Pour to (g)',
-                    helperText: 'blank = no pour',
-                  ),
-                  onChanged: (value) => onTargetChanged(int.tryParse(value)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextFormField(
-                  key: Key('brew-step-$index-pour-seconds'),
-                  initialValue: step.pourSeconds?.toString() ?? '',
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Pour secs'),
-                  onChanged: (value) {
-                    step.pourSeconds = int.tryParse(value);
-                    onChanged();
-                  },
-                ),
-              ),
-            ],
+                onChanged: (value) => onTargetChanged(int.tryParse(value)),
+              );
+              final pourSecondsField = TextFormField(
+                key: Key('brew-step-$index-pour-seconds'),
+                initialValue: step.pourSeconds?.toString() ?? '',
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Pour secs'),
+                onChanged: (value) {
+                  step.pourSeconds = int.tryParse(value);
+                  onChanged();
+                },
+              );
+              final useStacked =
+                  constraints.maxWidth < 340 ||
+                  MediaQuery.textScalerOf(context).scale(1.0) >= 1.4;
+              if (useStacked) {
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: secondsField),
+                        const SizedBox(width: 12),
+                        Expanded(child: pourSecondsField),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    targetField,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: secondsField),
+                  const SizedBox(width: 12),
+                  Expanded(child: targetField),
+                  const SizedBox(width: 12),
+                  Expanded(child: pourSecondsField),
+                ],
+              );
+            },
           ),
           TextFormField(
             key: Key('brew-step-$index-description'),

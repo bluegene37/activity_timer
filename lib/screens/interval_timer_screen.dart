@@ -1266,20 +1266,47 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                 ),
               ),
               const SizedBox(height: 24),
-              Text(
-                'Timer Complete!',
-                textAlign: TextAlign.center,
-                style: textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'All ${_c.allAlarmTimes.length} alarms have been triggered',
-                textAlign: TextAlign.center,
-                style: textTheme.titleMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+              // Gene - Dec, 25, 2026: announce interval completion to screen readers
+              // Text(
+              //   'Timer Complete!',
+              //   textAlign: TextAlign.center,
+              //   style: textTheme.headlineLarge?.copyWith(
+              //     fontWeight: FontWeight.w800,
+              //     letterSpacing: -0.8,
+              //   ),
+              // ),
+              // const SizedBox(height: 8),
+              // Text(
+              //   'All ${_c.allAlarmTimes.length} alarms have been triggered',
+              //   textAlign: TextAlign.center,
+              //   style: textTheme.titleMedium?.copyWith(
+              //     color: colorScheme.onSurfaceVariant,
+              //   ),
+              // ),
+              Semantics(
+                liveRegion: true,
+                container: true,
+                header: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Timer Complete!',
+                      textAlign: TextAlign.center,
+                      style: textTheme.headlineLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'All ${_c.allAlarmTimes.length} alarms have been triggered',
+                      textAlign: TextAlign.center,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 14),

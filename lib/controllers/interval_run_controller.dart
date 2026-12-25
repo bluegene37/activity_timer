@@ -528,17 +528,96 @@ class IntervalRunController {
       return <ScheduledAlarm>[...customSnoozes, ...repeating];
     }
 
+    // Gene - Dec, 25, 2026: wrap alarm IDs inside IntervalSessionService.slotSize (0..47) so alarm #50+ are never dropped, and keep final completion alarm when a one-time window exceeds 20 alarms
+    // final alarms = <ScheduledAlarm>[];
+    // for (
+    //   var i = currentAlarmIndex.value;
+    //   i < allAlarmTimes.length &&
+    //       alarms.length < LocalNotificationAlarmScheduler.maxPendingPerSession;
+    //   i++
+    // ) {
+    //   final isLast = !isRecurring && i == allAlarmTimes.length - 1;
+    //   alarms.add(
+    //     ScheduledAlarm(
+    //       id: i % LocalNotificationAlarmScheduler.idSpaceSize,
+    //       at: allAlarmTimes[i],
+    //       title: timer.name,
+    //       body:
+    //           isLast
+    //               ? 'Final alarm — the schedule is complete.'
+    //               : 'Alarm ${i + 1} of ${allAlarmTimes.length}',
+    //       sound: timer.alarmSound,
+    //       isCompletion: isLast,
+    //       payload: 'interval:${timer.id}',
+    //       muted: isMuted.value,
+    //     ),
+    //   );
+    // }
+    //
+    // if (isRecurring &&
+    //     !timer.isPointInTime &&
+    //     allAlarmTimes.isNotEmpty &&
+    //     alarms.length < LocalNotificationAlarmScheduler.maxPendingPerSession) {
+    //   var cursorDay = DateTime(
+    //     allAlarmTimes.first.year,
+    //     allAlarmTimes.first.month,
+    //     allAlarmTimes.first.day,
+    //   ).add(const Duration(days: 1));
+    //   var nextId = allAlarmTimes.length;
+    //   for (
+    //     var d = 0;
+    //     d < 14 &&
+    //         alarms.length <
+    //             LocalNotificationAlarmScheduler.maxPendingPerSession;
+    //     d++
+    //   ) {
+    //     if (timer.matchesWeekday(cursorDay.weekday)) {
+    //       final nextWindow = _windowOnDate(timer, cursorDay);
+    //       final nextTimes = nextWindow.getAllAlarmTimes();
+    //       for (
+    //         var j = 0;
+    //         j < nextTimes.length &&
+    //             alarms.length <
+    //                 LocalNotificationAlarmScheduler.maxPendingPerSession;
+    //         j++
+    //       ) {
+    //         alarms.add(
+    //           ScheduledAlarm(
+    //             id: nextId % LocalNotificationAlarmScheduler.idSpaceSize,
+    //             at: nextTimes[j],
+    //             title: timer.name,
+    //             body: 'Alarm ${j + 1} of ${nextTimes.length}',
+    //             sound: timer.alarmSound,
+    //             isCompletion: false,
+    //             payload: 'interval:${timer.id}',
+    //             muted: isMuted.value,
+    //           ),
+    //         );
+    //         nextId++;
+    //       }
+    //     }
+    //     cursorDay = cursorDay.add(const Duration(days: 1));
+    //   }
+    // }
+    // return alarms;
+    const regularSlotMod = IntervalSessionService.slotSize - 2;
+    const truncatedCompletionId = IntervalSessionService.slotSize - 2;
+    const maxPending = LocalNotificationAlarmScheduler.maxPendingPerSession;
     final alarms = <ScheduledAlarm>[];
+    final remainingCount = allAlarmTimes.length - currentAlarmIndex.value;
+    final needsTruncatedCompletion =
+        !isRecurring && remainingCount > maxPending;
+    final regularLimit = needsTruncatedCompletion ? maxPending - 1 : maxPending;
+
     for (
       var i = currentAlarmIndex.value;
-      i < allAlarmTimes.length &&
-          alarms.length < LocalNotificationAlarmScheduler.maxPendingPerSession;
+      i < allAlarmTimes.length && alarms.length < regularLimit;
       i++
     ) {
       final isLast = !isRecurring && i == allAlarmTimes.length - 1;
       alarms.add(
         ScheduledAlarm(
-          id: i % LocalNotificationAlarmScheduler.idSpaceSize,
+          id: i % regularSlotMod,
           at: allAlarmTimes[i],
           title: timer.name,
           body:
@@ -553,36 +632,43 @@ class IntervalRunController {
       );
     }
 
+    if (needsTruncatedCompletion && allAlarmTimes.isNotEmpty) {
+      alarms.add(
+        ScheduledAlarm(
+          id: truncatedCompletionId,
+          at: allAlarmTimes.last,
+          title: timer.name,
+          body: 'Final alarm — the schedule is complete.',
+          sound: timer.alarmSound,
+          isCompletion: true,
+          payload: 'interval:${timer.id}',
+          muted: isMuted.value,
+        ),
+      );
+    }
+
     if (isRecurring &&
         !timer.isPointInTime &&
         allAlarmTimes.isNotEmpty &&
-        alarms.length < LocalNotificationAlarmScheduler.maxPendingPerSession) {
+        alarms.length < maxPending) {
       var cursorDay = DateTime(
         allAlarmTimes.first.year,
         allAlarmTimes.first.month,
         allAlarmTimes.first.day,
       ).add(const Duration(days: 1));
       var nextId = allAlarmTimes.length;
-      for (
-        var d = 0;
-        d < 14 &&
-            alarms.length <
-                LocalNotificationAlarmScheduler.maxPendingPerSession;
-        d++
-      ) {
+      for (var d = 0; d < 14 && alarms.length < maxPending; d++) {
         if (timer.matchesWeekday(cursorDay.weekday)) {
           final nextWindow = _windowOnDate(timer, cursorDay);
           final nextTimes = nextWindow.getAllAlarmTimes();
           for (
             var j = 0;
-            j < nextTimes.length &&
-                alarms.length <
-                    LocalNotificationAlarmScheduler.maxPendingPerSession;
+            j < nextTimes.length && alarms.length < maxPending;
             j++
           ) {
             alarms.add(
               ScheduledAlarm(
-                id: nextId % LocalNotificationAlarmScheduler.idSpaceSize,
+                id: nextId % regularSlotMod,
                 at: nextTimes[j],
                 title: timer.name,
                 body: 'Alarm ${j + 1} of ${nextTimes.length}',
@@ -843,14 +929,41 @@ class IntervalRunController {
   //     unawaited(_cuePlayer.playAlarm(timer.alarmSound));
   //   }
   // }
+  // Gene - Dec, 25, 2026: persist snapshot once after multi-alarm catch-up instead of writing Hive inside every loop iteration
+  // void _tick({bool playCue = true, bool syncAlarms = true}) {
+  //   currentTime.value = _now();
+  //   if (isCompleted.value || currentTime.value.isBefore(nextAlarmTime.value)) {
+  //     return;
+  //   }
+  //   while (!isCompleted.value &&
+  //       !currentTime.value.isBefore(nextAlarmTime.value)) {
+  //     _advance();
+  //   }
+  //   if (!isCompleted.value && syncAlarms) {
+  //     unawaited(_syncBackgroundAlarms());
+  //   }
+  //   if (!playCue || isMuted.value) {
+  //     return;
+  //   }
+  //   if (isCompleted.value) {
+  //     unawaited(_cuePlayer.playCompletion());
+  //   } else {
+  //     unawaited(_cuePlayer.playAlarm(timer.alarmSound));
+  //   }
+  // }
   void _tick({bool playCue = true, bool syncAlarms = true}) {
     currentTime.value = _now();
     if (isCompleted.value || currentTime.value.isBefore(nextAlarmTime.value)) {
       return;
     }
+    var advanced = false;
     while (!isCompleted.value &&
         !currentTime.value.isBefore(nextAlarmTime.value)) {
-      _advance();
+      _advance(persist: false);
+      advanced = true;
+    }
+    if (advanced && !isCompleted.value) {
+      _persistSessionIfActive();
     }
     if (!isCompleted.value && syncAlarms) {
       unawaited(_syncBackgroundAlarms());
@@ -942,7 +1055,9 @@ class IntervalRunController {
   // }
   // Gene - Dec, 21, 2026: roll recurring schedules onto the next active day instead of disarming them
   // Gene - Dec, 25, 2026: roll recurring snooze-only sessions back into their repeating schedule instead of disarming
-  void _advance() {
+  // Gene - Dec, 25, 2026: allow skipping per-step Hive write when _tick catches up several alarms at once
+  // void _advance() {
+  void _advance({bool persist = true}) {
     if (currentAlarmIndex.value < allAlarmTimes.length - 1) {
       currentAlarmIndex.value += 1;
       nextAlarmTime.value = allAlarmTimes[currentAlarmIndex.value];
@@ -953,7 +1068,9 @@ class IntervalRunController {
           currentAlarmIndex.value == allAlarmTimes.length - 1) {
         _hasCustomSnooze = false;
       }
-      _persistSessionIfActive();
+      if (persist) {
+        _persistSessionIfActive();
+      }
     } else if (isRecurring && _isSnoozeOnly) {
       _logSessionCompletion();
       _isSnoozeOnly = false;
@@ -962,7 +1079,9 @@ class IntervalRunController {
       isCompleted.value = false;
       isRunning.value = true;
       timer.isActive = true;
-      _persistSessionIfActive();
+      if (persist) {
+        _persistSessionIfActive();
+      }
     } else if (isRecurring && !_isSnoozeOnly && allAlarmTimes.isNotEmpty) {
       _logSessionCompletion();
       _hasCustomSnooze = false;
@@ -986,7 +1105,9 @@ class IntervalRunController {
       isCompleted.value = false;
       isRunning.value = true;
       timer.isActive = true;
-      _persistSessionIfActive();
+      if (persist) {
+        _persistSessionIfActive();
+      }
     } else {
       isCompleted.value = true;
       isRunning.value = false;
@@ -1008,7 +1129,9 @@ class IntervalRunController {
 
   /// The forward button: silently skip to the next alarm.
   void skipToNext() {
-    _advance();
+    // Gene - Dec, 25, 2026: skip double Hive write in _advance since skipToNext saves right below
+    // _advance();
+    _advance(persist: false);
     if (!isCompleted.value) {
       final now = _now();
       currentTime.value = now;

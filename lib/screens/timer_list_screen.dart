@@ -4,6 +4,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+// Gene - Dec, 25, 2026: import semantics for keyboard/screen-reader step reorder actions
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
 
@@ -1384,10 +1386,21 @@ class _TimerListScreenState extends State<TimerListScreen> {
                                                       dialogContext,
                                                       true,
                                                     ),
-                                                child: const Text(
+                                                // Gene - Dec, 25, 2026: use contrast-safe destructive red in delete dialog
+                                                // child: const Text(
+                                                //   'Delete',
+                                                //   style: TextStyle(
+                                                //     color: Colors.red,
+                                                //     fontWeight: FontWeight.bold,
+                                                //   ),
+                                                // ),
+                                                child: Text(
                                                   'Delete',
                                                   style: TextStyle(
-                                                    color: Colors.red,
+                                                    color:
+                                                        AppTheme.destructiveColor(
+                                                          isDark: isDark,
+                                                        ),
                                                     fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
@@ -1406,26 +1419,75 @@ class _TimerListScreenState extends State<TimerListScreen> {
                                     minHeight: 44,
                                   ),
                                 ),
-                                ReorderableDragStartListener(
-                                  index: index,
-                                  child: Tooltip(
-                                    message: 'Reorder ${timer.name}',
-                                    child: ConstrainedBox(
-                                      // Gene - Dec, 25, 2026: widen drag handle to 44x44 and brighten icon contrast
-                                      // constraints: const BoxConstraints(
-                                      //   minWidth: 40,
-                                      //   minHeight: 44,
-                                      // ),
-                                      constraints: const BoxConstraints(
-                                        minWidth: 44,
-                                        minHeight: 44,
-                                      ),
-                                      child: Center(
-                                        widthFactor: 1.0,
-                                        child: Icon(
-                                          CupertinoIcons.line_horizontal_3,
-                                          color: colorScheme.onSurfaceVariant,
-                                          size: 18,
+                                // Gene - Dec, 25, 2026: bump drag handle to 48dp and add semantic Move Up/Down actions for screen reader reordering
+                                // ReorderableDragStartListener(
+                                //   index: index,
+                                //   child: Tooltip(
+                                //     message: 'Reorder ${timer.name}',
+                                //     child: ConstrainedBox(
+                                //       constraints: const BoxConstraints(
+                                //         minWidth: 44,
+                                //         minHeight: 44,
+                                //       ),
+                                //       child: Center(
+                                //         widthFactor: 1.0,
+                                //         child: Icon(
+                                //           CupertinoIcons.line_horizontal_3,
+                                //           color: colorScheme.onSurfaceVariant,
+                                //           size: 18,
+                                //         ),
+                                //       ),
+                                //     ),
+                                //   ),
+                                // ),
+                                Semantics(
+                                  customSemanticsActions:
+                                      <CustomSemanticsAction, VoidCallback>{
+                                        if (index > 0)
+                                          CustomSemanticsAction(
+                                            label: 'Move ${timer.name} up',
+                                          ): () {
+                                            unawaited(
+                                              controller.reorderTimers(
+                                                index,
+                                                index - 1,
+                                              ),
+                                            );
+                                          },
+                                        if (index <
+                                            controller
+                                                    .sequence
+                                                    .value
+                                                    .timers
+                                                    .length -
+                                                1)
+                                          CustomSemanticsAction(
+                                            label: 'Move ${timer.name} down',
+                                          ): () {
+                                            unawaited(
+                                              controller.reorderTimers(
+                                                index,
+                                                index + 1,
+                                              ),
+                                            );
+                                          },
+                                      },
+                                  child: ReorderableDragStartListener(
+                                    index: index,
+                                    child: Tooltip(
+                                      message: 'Reorder ${timer.name}',
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 48,
+                                          minHeight: 48,
+                                        ),
+                                        child: Center(
+                                          widthFactor: 1.0,
+                                          child: Icon(
+                                            CupertinoIcons.line_horizontal_3,
+                                            color: colorScheme.onSurfaceVariant,
+                                            size: 18,
+                                          ),
                                         ),
                                       ),
                                     ),

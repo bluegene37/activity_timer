@@ -77,8 +77,9 @@ jobs:
         run: |
           if [ "${{ github.event.inputs.auto_increment_build }}" = "true" ]; then
             VERSION_NAME=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
-            # Use offset + run_number so build number is always safely higher than existing releases
-            BUILD_NUMBER=$(( 10 + ${{ github.run_number }} ))
+            # Gene - Dec, 25, 2026: match release.yml 50+ offset so Play Internal uploads never collide with lower versionCodes
+            # BUILD_NUMBER=$(( 10 + ${{ github.run_number }} ))
+            BUILD_NUMBER=$(( 50 + ${{ github.run_number }} ))
             echo "Building $VERSION_NAME+$BUILD_NUMBER"
             flutter build appbundle --release \
               --build-name="$VERSION_NAME" \

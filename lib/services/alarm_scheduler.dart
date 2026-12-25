@@ -331,12 +331,22 @@ class _PluginScheduleState {
 class LocalNotificationAlarmScheduler implements AlarmScheduler {
   // Gene - Dec, 21, 2026: accept per-instance idSpaceSize so armed interval alerts can share intervalIdBase safely
   // Gene - Dec, 23, 2026: allow skipping foreground deferral for background-armed interval slots
+  // Gene - Dec, 25, 2026: allow per-instance maxPending cap so multi-armed interval timers stay within iOS 64 / Android 500 limits
+  // LocalNotificationAlarmScheduler({
+  //   FlutterLocalNotificationsPlugin? plugin,
+  //   this.idBase = activityIdBase,
+  //   this.slotSize = idSpaceSize,
+  //   DateTime Function()? clock,
+  //   this.deferWhileForeground = true,
+  // }) : _plugin = plugin ?? _defaultPlugin,
+  //      _clock = clock ?? DateTime.now;
   LocalNotificationAlarmScheduler({
     FlutterLocalNotificationsPlugin? plugin,
     this.idBase = activityIdBase,
     this.slotSize = idSpaceSize,
     DateTime Function()? clock,
     this.deferWhileForeground = true,
+    this.maxPending,
   }) : _plugin = plugin ?? _defaultPlugin,
        _clock = clock ?? DateTime.now;
 
@@ -378,6 +388,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   final int slotSize;
   // Gene - Dec, 23, 2026: false for background-armed interval timers so they still ring while the app is open
   final bool deferWhileForeground;
+  // Gene - Dec, 25, 2026: optional cap below the platform default for multi-armed interval budgeting
+  final int? maxPending;
   // Gene - Nov, 15, 2026: Bound queued OS notifications per session to 20 so 3 concurrent sessions (<= 60) stay below iOS's 64-notification per-app limit and Android's 500-alarm cap.
   static const int maxPendingPerSession = 20;
   static const int maxPendingAndroid = 64;
@@ -505,6 +517,73 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     return File('${dir.path}/$_bgJournalFileName');
   }
 
+  // Gene - Dec, 25, 2026: store queued actions as a JSON list so two frozen-isolate actions don't overwrite each other
+  // static Future<void> writeBackgroundActionJournal({
+  //   required String payload,
+  //   required String actionId,
+  //   int? notificationId,
+  //   DateTime? timestamp,
+  // }) async {
+  //   try {
+  //     final file = await _resolveJournalFile();
+  //     final encoded = jsonEncode(<String, Object?>{
+  //       'payload': payload,
+  //       'actionId': actionId,
+  //       'notificationId': notificationId,
+  //       'timestampMs': (timestamp ?? DateTime.now()).millisecondsSinceEpoch,
+  //     });
+  //     final tempFile = File('${file.path}.tmp');
+  //     try {
+  //       await tempFile.writeAsString(encoded, flush: true);
+  //       await tempFile.rename(file.path);
+  //     } catch (_) {
+  //       await file.writeAsString(encoded, flush: true);
+  //     }
+  //   } catch (_) {}
+  // }
+  //
+  // static Future<bool> drainPendingBackgroundActionJournal({
+  //   FlutterLocalNotificationsPlugin? plugin,
+  // }) async {
+  //   try {
+  //     final file = await _resolveJournalFile();
+  //     if (!file.existsSync()) {
+  //       return false;
+  //     }
+  //     final raw = await file.readAsString();
+  //     try {
+  //       await file.delete();
+  //     } catch (_) {}
+  //     final decoded = jsonDecode(raw);
+  //     if (decoded is! Map) {
+  //       return false;
+  //     }
+  //     final payload = decoded['payload'] as String?;
+  //     final actionId = decoded['actionId'] as String?;
+  //     final notificationId = (decoded['notificationId'] as num?)?.toInt();
+  //     final timestampMs = (decoded['timestampMs'] as num?)?.toInt();
+  //     if (payload == null || actionId == null) {
+  //       return false;
+  //     }
+  //     if (timestampMs != null) {
+  //       final age = DateTime.now().difference(
+  //         DateTime.fromMillisecondsSinceEpoch(timestampMs),
+  //       );
+  //       if (age > const Duration(hours: 24)) {
+  //         return false;
+  //       }
+  //     }
+  //     await handlePayload(
+  //       payload,
+  //       actionId: actionId,
+  //       notificationId: notificationId,
+  //       plugin: plugin,
+  //     );
+  //     return true;
+  //   } catch (_) {
+  //     return false;
+  //   }
+  // }
   static Future<void> writeBackgroundActionJournal({
     required String payload,
     required String actionId,
@@ -513,12 +592,31 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   }) async {
     try {
       final file = await _resolveJournalFile();
-      final encoded = jsonEncode(<String, Object?>{
+      final entries = <Map<String, Object?>>[];
+      if (file.existsSync()) {
+        try {
+          final existing = jsonDecode(await file.readAsString());
+          if (existing is List) {
+            for (final item in existing) {
+              if (item is Map) {
+                entries.add(Map<String, Object?>.from(item));
+              }
+            }
+          } else if (existing is Map) {
+            entries.add(Map<String, Object?>.from(existing));
+          }
+        } catch (_) {}
+      }
+      entries.add(<String, Object?>{
         'payload': payload,
         'actionId': actionId,
         'notificationId': notificationId,
         'timestampMs': (timestamp ?? DateTime.now()).millisecondsSinceEpoch,
       });
+      if (entries.length > 20) {
+        entries.removeRange(0, entries.length - 20);
+      }
+      final encoded = jsonEncode(entries);
       final tempFile = File('${file.path}.tmp');
       try {
         await tempFile.writeAsString(encoded, flush: true);
@@ -542,31 +640,45 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         await file.delete();
       } catch (_) {}
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) {
-        return false;
-      }
-      final payload = decoded['payload'] as String?;
-      final actionId = decoded['actionId'] as String?;
-      final notificationId = (decoded['notificationId'] as num?)?.toInt();
-      final timestampMs = (decoded['timestampMs'] as num?)?.toInt();
-      if (payload == null || actionId == null) {
-        return false;
-      }
-      if (timestampMs != null) {
-        final age = DateTime.now().difference(
-          DateTime.fromMillisecondsSinceEpoch(timestampMs),
-        );
-        if (age > const Duration(hours: 24)) {
-          return false;
+      final entries = <Map<dynamic, dynamic>>[];
+      if (decoded is List) {
+        for (final item in decoded) {
+          if (item is Map) {
+            entries.add(item);
+          }
         }
+      } else if (decoded is Map) {
+        entries.add(decoded);
+      } else {
+        return false;
       }
-      await handlePayload(
-        payload,
-        actionId: actionId,
-        notificationId: notificationId,
-        plugin: plugin,
-      );
-      return true;
+      var replayed = false;
+      final now = DateTime.now();
+      for (final entry in entries) {
+        final payload = entry['payload'] as String?;
+        final actionId = entry['actionId'] as String?;
+        final notificationId = (entry['notificationId'] as num?)?.toInt();
+        final timestampMs = (entry['timestampMs'] as num?)?.toInt();
+        if (payload == null || actionId == null) {
+          continue;
+        }
+        if (timestampMs != null) {
+          final age = now.difference(
+            DateTime.fromMillisecondsSinceEpoch(timestampMs),
+          );
+          if (age > const Duration(hours: 24)) {
+            continue;
+          }
+        }
+        await handlePayload(
+          payload,
+          actionId: actionId,
+          notificationId: notificationId,
+          plugin: plugin,
+        );
+        replayed = true;
+      }
+      return replayed;
     } catch (_) {
       return false;
     }
@@ -1123,12 +1235,29 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
                 : intervalIdBase;
         final size =
             entityId != null ? IntervalSessionService.slotSize : idSpaceSize;
+        // Gene - Dec, 25, 2026: schedule snooze without cancelling sibling recurring alarms in the slot
+        // await LocalNotificationAlarmScheduler(
+        //   plugin: p,
+        //   idBase: base,
+        //   slotSize: size,
+        //   deferWhileForeground: false,
+        // ).schedule([
+        //   ScheduledAlarm(
+        //     id: size - 1,
+        //     at: snoozeAt,
+        //     title: 'Interval Timer',
+        //     body: 'Snooze finished.',
+        //     sound: AppSettings().defaultAlarmSound,
+        //     isCompletion: false,
+        //     payload: payload,
+        //   ),
+        // ]);
         await LocalNotificationAlarmScheduler(
           plugin: p,
           idBase: base,
           slotSize: size,
           deferWhileForeground: false,
-        ).schedule([
+        ).scheduleSingleWithoutCancelling(
           ScheduledAlarm(
             id: size - 1,
             at: snoozeAt,
@@ -1138,7 +1267,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
             isCompletion: false,
             payload: payload,
           ),
-        ]);
+        );
       }
     }
 
@@ -2241,6 +2370,61 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     }
   });
 
+  // Gene - Dec, 25, 2026: schedule one alarm without wiping sibling pending IDs (used for Hive-free interval snooze)
+  Future<void> scheduleSingleWithoutCancelling(ScheduledAlarm alarm) =>
+      _serialize(() async {
+        try {
+          await _init();
+          final now = _clock();
+          if (alarm.matchDateTimeComponents == null && !alarm.at.isAfter(now)) {
+            return;
+          }
+          if (alarm.id < 0 || alarm.id >= slotSize) {
+            return;
+          }
+          final notificationId = idBase + alarm.id;
+          final fireAt = _normalizeTriggerTime(alarm.at, now);
+          final payload =
+              alarm.payload ??
+              (idBase == activityIdBase
+                  ? 'activity'
+                  : (idBase >= intervalIdBase &&
+                          idBase < intervalIdBase + idSpaceSize
+                      ? 'interval'
+                      : 'brew'));
+          final details = _detailsFor(alarm);
+          var scheduleMode = await _resolveAndroidScheduleMode();
+          try {
+            await _plugin.zonedSchedule(
+              id: notificationId,
+              title: alarm.title,
+              body: alarm.body,
+              scheduledDate: tz.TZDateTime.from(fireAt, tz.local),
+              notificationDetails: details,
+              androidScheduleMode: scheduleMode,
+              matchDateTimeComponents: alarm.matchDateTimeComponents,
+              payload: payload,
+            );
+            _pending[notificationId] = fireAt;
+          } on PlatformException catch (_) {
+            if (scheduleMode != AndroidScheduleMode.inexactAllowWhileIdle) {
+              scheduleMode = AndroidScheduleMode.inexactAllowWhileIdle;
+              await _plugin.zonedSchedule(
+                id: notificationId,
+                title: alarm.title,
+                body: alarm.body,
+                scheduledDate: tz.TZDateTime.from(fireAt, tz.local),
+                notificationDetails: details,
+                androidScheduleMode: scheduleMode,
+                matchDateTimeComponents: alarm.matchDateTimeComponents,
+                payload: payload,
+              );
+              _pending[notificationId] = fireAt;
+            }
+          }
+        } catch (_) {}
+      });
+
   // Gene - Dec, 21, 2026: honor per-slot bounds, repeating triggers, Android alarm cap, and keep completion alarm if truncated
   Future<void> _scheduleAlarmsLocked(List<ScheduledAlarm> alarms) async {
     final now = _clock();
@@ -2252,10 +2436,20 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           alarm,
     ];
     eligible.sort((a, b) => a.at.compareTo(b.at));
-    final cap =
+    // Gene - Dec, 25, 2026: respect optional per-instance maxPending cap for multi-armed interval budgeting
+    // final cap =
+    //     defaultTargetPlatform == TargetPlatform.android
+    //         ? maxPendingAndroid
+    //         : maxPendingPerSession;
+    final platformCap =
         defaultTargetPlatform == TargetPlatform.android
             ? maxPendingAndroid
             : maxPendingPerSession;
+    final customCap = maxPending;
+    final cap =
+        (customCap != null && customCap > 0 && customCap < platformCap)
+            ? customCap
+            : platformCap;
     final window = eligible.take(cap).toList();
     if (eligible.length > cap &&
         eligible.last.isCompletion &&

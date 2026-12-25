@@ -186,21 +186,49 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
                         children: [
                           Icon(Icons.coffee, size: 48, color: palette.lead),
                           const SizedBox(height: 16),
-                          Text(
-                            'Brew complete',
-                            style: TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w600,
-                              color: palette.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${_controller.recipe.name} · ${_clock(Duration(seconds: totalSeconds))} total',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: palette.inkSoft,
+                          // Gene - Dec, 25, 2026: announce brew completion to screen readers
+                          // Text(
+                          //   'Brew complete',
+                          //   style: TextStyle(
+                          //     fontSize: 28,
+                          //     fontWeight: FontWeight.w600,
+                          //     color: palette.ink,
+                          //   ),
+                          // ),
+                          // const SizedBox(height: 8),
+                          // Text(
+                          //   '${_controller.recipe.name} · ${_clock(Duration(seconds: totalSeconds))} total',
+                          //   textAlign: TextAlign.center,
+                          //   style: TextStyle(
+                          //     fontSize: 15,
+                          //     color: palette.inkSoft,
+                          //   ),
+                          // ),
+                          Semantics(
+                            liveRegion: true,
+                            container: true,
+                            header: true,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Brew complete',
+                                  style: TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${_controller.recipe.name} · ${_clock(Duration(seconds: totalSeconds))} total',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: palette.inkSoft,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(height: 24),

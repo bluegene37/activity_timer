@@ -41,6 +41,10 @@ jobs:
       - name: Run test suite
         run: flutter test --coverage
 
+      # Gene - Dec, 25, 2026: run Python unit tests for iOS release scripts in CI
+      - name: Run Python CI script tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         if: always()

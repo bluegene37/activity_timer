@@ -1,6 +1,9 @@
 // Gene - Nov, 14, 2026: Added dart:async, service_locator, and IntervalTimerController imports to keep IntervalTimer.isActive and active sessions synchronized.
 import 'dart:async';
 
+// Gene - Dec, 25, 2026: check TargetPlatform when dividing OS notification budget across armed intervals
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:signals/signals.dart';
 
 import '../controllers/interval_run_controller.dart';
@@ -86,15 +89,45 @@ class IntervalSessionService {
   }
 
   // Gene - Dec, 23, 2026: let background-armed interval slots schedule right away on Android
+  // Gene - Dec, 25, 2026: accept perTimerBudget so multiple armed timers stay under iOS 64 / Android 500 OS limits
+  // LocalNotificationAlarmScheduler _schedulerForTimer(
+  //   String timerId, {
+  //   DateTime Function()? clock,
+  //   bool deferWhileForeground = true,
+  // }) => LocalNotificationAlarmScheduler(
+  //   idBase: slotBaseFor(timerId),
+  //   slotSize: slotSize,
+  //   clock: clock,
+  //   deferWhileForeground: deferWhileForeground,
+  // );
+  static const int iosIntervalBudget = 44;
+  static const int androidIntervalBudget = 360;
+
+  static int perTimerNotificationBudget(int armedCount) {
+    final count = armedCount < 1 ? 1 : armedCount;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return (androidIntervalBudget ~/ count).clamp(
+        1,
+        LocalNotificationAlarmScheduler.maxPendingAndroid,
+      );
+    }
+    return (iosIntervalBudget ~/ count).clamp(
+      1,
+      LocalNotificationAlarmScheduler.maxPendingPerSession,
+    );
+  }
+
   LocalNotificationAlarmScheduler _schedulerForTimer(
     String timerId, {
     DateTime Function()? clock,
     bool deferWhileForeground = true,
+    int? maxPending,
   }) => LocalNotificationAlarmScheduler(
     idBase: slotBaseFor(timerId),
     slotSize: slotSize,
     clock: clock,
     deferWhileForeground: deferWhileForeground,
+    maxPending: maxPending,
   );
 
   // Gene - Dec, 23, 2026: ignore closed focused controller and avoid foreground deferral for background-armed timers
@@ -120,6 +153,32 @@ class IntervalSessionService {
   //   );
   //   await targetScheduler.schedule(alarms);
   // }
+  // Gene - Dec, 25, 2026: cap each armed interval timer's OS alarms against total armed count so iOS stays <= 64 and Android <= 500
+  // Future<void> armTimer(
+  //   IntervalTimer timer, {
+  //   AlarmScheduler? scheduler,
+  //   DateTime Function()? clock,
+  // }) async {
+  //   timer.isActive = true;
+  //   syncArmedFlag(timer.id, isActive: true);
+  //   final current = active.value;
+  //   if (current != null && !current.isClosed && current.timer.id == timer.id) {
+  //     if (current.isRunning.value && !current.isCompleted.value) {
+  //       await current.rescheduleBackgroundAlarms();
+  //     }
+  //     return;
+  //   }
+  //   final targetScheduler =
+  //       scheduler ??
+  //       _schedulerForTimer(timer.id, clock: clock, deferWhileForeground: false);
+  //   await targetScheduler.ensurePermission();
+  //   final alarms = IntervalRunController.buildPendingAlarmsForTimer(
+  //     timer,
+  //     (clock ?? DateTime.now)(),
+  //     maxPending: slotSize,
+  //   );
+  //   await targetScheduler.schedule(alarms);
+  // }
   Future<void> armTimer(
     IntervalTimer timer, {
     AlarmScheduler? scheduler,
@@ -134,16 +193,39 @@ class IntervalSessionService {
       }
       return;
     }
+    var armedCount = 1;
+    try {
+      final allTimers = await DatabaseService().getAllIntervalTimers();
+      final ids = <String>{timer.id};
+      for (final item in allTimers) {
+        if (item.isActive) {
+          ids.add(item.id);
+        }
+      }
+      if (current != null && !current.isClosed && !current.isCompleted.value) {
+        ids.add(current.timer.id);
+      }
+      armedCount = ids.length;
+    } catch (_) {}
+    final budget = perTimerNotificationBudget(armedCount);
     final targetScheduler =
         scheduler ??
-        _schedulerForTimer(timer.id, clock: clock, deferWhileForeground: false);
+        _schedulerForTimer(
+          timer.id,
+          clock: clock,
+          deferWhileForeground: false,
+          maxPending: budget,
+        );
     await targetScheduler.ensurePermission();
     final alarms = IntervalRunController.buildPendingAlarmsForTimer(
       timer,
       (clock ?? DateTime.now)(),
-      maxPending: slotSize,
+      maxPending: budget,
     );
     await targetScheduler.schedule(alarms);
+    if (scheduler == null && armedCount > 2) {
+      await syncAllArmedTimers(clock: clock);
+    }
   }
 
   Future<void> disarmTimer(String timerId, {AlarmScheduler? scheduler}) async {
@@ -157,6 +239,36 @@ class IntervalSessionService {
     await targetScheduler.cancelAll();
   }
 
+  // Gene - Dec, 25, 2026: divide OS notification budget across all armed timers so multi-armed schedules never exceed platform caps
+  // Future<void> syncAllArmedTimers({
+  //   DatabaseService? databaseService,
+  //   DateTime Function()? clock,
+  // }) async {
+  //   final db = databaseService ?? DatabaseService();
+  //   final timers = await db.getAllIntervalTimers();
+  //   final activeId = active.value?.timer.id;
+  //   for (final timer in timers) {
+  //     if (!timer.isActive || timer.id == activeId) {
+  //       continue;
+  //     }
+  //     final targetScheduler = _schedulerForTimer(
+  //       timer.id,
+  //       clock: clock,
+  //       deferWhileForeground: false,
+  //     );
+  //     final alarms = IntervalRunController.buildPendingAlarmsForTimer(
+  //       timer,
+  //       (clock ?? DateTime.now)(),
+  //       maxPending: slotSize,
+  //     );
+  //     if (alarms.isNotEmpty) {
+  //       await targetScheduler.schedule(alarms);
+  //     } else if (timer.activeDays.isEmpty) {
+  //       syncArmedFlag(timer.id, isActive: false);
+  //       await targetScheduler.cancelAll();
+  //     }
+  //   }
+  // }
   Future<void> syncAllArmedTimers({
     DatabaseService? databaseService,
     DateTime Function()? clock,
@@ -164,21 +276,22 @@ class IntervalSessionService {
     final db = databaseService ?? DatabaseService();
     final timers = await db.getAllIntervalTimers();
     final activeId = active.value?.timer.id;
-    for (final timer in timers) {
-      if (!timer.isActive || timer.id == activeId) {
+    final armedTimers = timers.where((t) => t.isActive).toList();
+    final budget = perTimerNotificationBudget(armedTimers.length);
+    for (final timer in armedTimers) {
+      if (timer.id == activeId) {
         continue;
       }
-      // Gene - Dec, 23, 2026: schedule background-armed timers immediately even while app is open
-      // final targetScheduler = _schedulerForTimer(timer.id, clock: clock);
       final targetScheduler = _schedulerForTimer(
         timer.id,
         clock: clock,
         deferWhileForeground: false,
+        maxPending: budget,
       );
       final alarms = IntervalRunController.buildPendingAlarmsForTimer(
         timer,
         (clock ?? DateTime.now)(),
-        maxPending: slotSize,
+        maxPending: budget,
       );
       if (alarms.isNotEmpty) {
         await targetScheduler.schedule(alarms);

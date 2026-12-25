@@ -1150,6 +1150,29 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
             //       ),
             //   ],
             // ),
+            // Gene - Dec, 25, 2026: keep InkWell in semantics tree so screen readers can toggle weekdays, and expand hit target to 48dp
+            // Wrap(
+            //   spacing: 4,
+            //   runSpacing: 6,
+            //   children: [
+            //     for (final (weekday, shortLabel, fullLabel) in days)
+            //       Semantics(
+            //         button: true,
+            //         selected: _activeDays.contains(weekday),
+            //         label: fullLabel,
+            //         excludeSemantics: true,
+            //         child: Material(
+            //           type: MaterialType.transparency,
+            //           child: InkWell(
+            //             key: Key('weekday-chip-$weekday'),
+            //             customBorder: const CircleBorder(),
+            //             onTap: () { ... },
+            //             child: SizedBox(width: 44, height: 44, ...),
+            //           ),
+            //         ),
+            //       ),
+            //   ],
+            // ),
             Wrap(
               spacing: 4,
               runSpacing: 6,
@@ -1159,7 +1182,6 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                     button: true,
                     selected: _activeDays.contains(weekday),
                     label: fullLabel,
-                    excludeSemantics: true,
                     child: Material(
                       type: MaterialType.transparency,
                       child: InkWell(
@@ -1175,32 +1197,34 @@ class _EditIntervalTimerScreenState extends State<EditIntervalTimerScreen> {
                             }
                           });
                         },
-                        child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: Center(
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color:
-                                    _activeDays.contains(weekday)
-                                        ? colorScheme.primary
-                                        : colorScheme.surfaceContainerHighest,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Text(
-                                shortLabel,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
+                        child: ExcludeSemantics(
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Center(
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
                                   color:
                                       _activeDays.contains(weekday)
-                                          ? AppTheme.onColor(
-                                            colorScheme.primary,
-                                          )
-                                          : colorScheme.onSurfaceVariant,
+                                          ? colorScheme.primary
+                                          : colorScheme.surfaceContainerHighest,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  shortLabel,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        _activeDays.contains(weekday)
+                                            ? AppTheme.onColor(
+                                              colorScheme.primary,
+                                            )
+                                            : colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ),

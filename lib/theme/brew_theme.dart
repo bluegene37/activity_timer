@@ -71,14 +71,30 @@ abstract final class BrewTheme {
     }
 
     // When wearing the Modern (iOS / AppTheme) look
+    // Gene - Dec, 25, 2026: adjust Modern brew accent with readableAccent so POUR and labels clear 4.5:1
+    // return BrewPalette(
+    //   paper: theme.scaffoldBackgroundColor,
+    //   paperRaised:
+    //       theme.cardTheme.color ?? AppTheme.cardBackground(isDark: isDark),
+    //   paperDeep: colorScheme.surfaceContainerHighest,
+    //   ink: colorScheme.onSurface,
+    //   inkSoft: colorScheme.onSurfaceVariant,
+    //   lead: colorScheme.primary,
+    //   hairline: AppTheme.separator(isDark: isDark),
+    // );
+    final paperRaised =
+        theme.cardTheme.color ?? AppTheme.cardBackground(isDark: isDark);
     return BrewPalette(
       paper: theme.scaffoldBackgroundColor,
-      paperRaised:
-          theme.cardTheme.color ?? AppTheme.cardBackground(isDark: isDark),
+      paperRaised: paperRaised,
       paperDeep: colorScheme.surfaceContainerHighest,
       ink: colorScheme.onSurface,
       inkSoft: colorScheme.onSurfaceVariant,
-      lead: colorScheme.primary,
+      lead: AppTheme.readableAccent(
+        colorScheme.primary,
+        isDark: isDark,
+        background: paperRaised,
+      ),
       hairline: AppTheme.separator(isDark: isDark),
     );
   }

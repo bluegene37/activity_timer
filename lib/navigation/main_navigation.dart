@@ -444,59 +444,97 @@ class _MainNavigationState extends State<MainNavigation>
     );
     final inactiveColor = colorScheme.onSurfaceVariant;
 
+    // Gene - Dec, 25, 2026: keep InkWell in semantics tree so screen readers can tap tabs
+    // return Expanded(
+    //   child: Semantics(
+    //     selected: isSelected,
+    //     button: true,
+    //     label: '$label, tab ${index + 1} of 4',
+    //     excludeSemantics: true,
+    //     child: Material(
+    //       color: Colors.transparent,
+    //       child: InkWell(
+    //         onTap: () => _onTabSelected(index),
+    //         splashColor: Colors.transparent,
+    //         highlightColor: Colors.transparent,
+    //         child: Column(
+    //           mainAxisAlignment: MainAxisAlignment.center,
+    //           children: [
+    //             Icon(
+    //               isSelected ? selectedIcon : icon,
+    //               size: 24,
+    //               color: isSelected ? activeColor : inactiveColor,
+    //             ),
+    //             const SizedBox(height: 3),
+    //             Text(
+    //               label,
+    //               maxLines: 1,
+    //               softWrap: false,
+    //               overflow: TextOverflow.ellipsis,
+    //               textScaler: TextScaler.linear(
+    //                 MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
+    //               ),
+    //               style: TextStyle(
+    //                 fontSize: 10,
+    //                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+    //                 color: isSelected ? activeColor : inactiveColor,
+    //                 letterSpacing: -0.1,
+    //               ),
+    //             ),
+    //           ],
+    //         ),
+    //       ),
+    //     ),
+    //   ),
+    // );
     return Expanded(
       child: Semantics(
         selected: isSelected,
         button: true,
         label: '$label, tab ${index + 1} of 4',
-        excludeSemantics: true,
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: () => _onTabSelected(index),
             splashColor: Colors.transparent,
             highlightColor: Colors.transparent,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  isSelected ? selectedIcon : icon,
-                  size: 24,
-                  color: isSelected ? activeColor : inactiveColor,
+            // Gene - Dec, 25, 2026: enforce 52pt tappable height on each tab InkWell so hit target clears 44pt iOS / 48dp Android
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: ExcludeSemantics(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isSelected ? selectedIcon : icon,
+                      size: 24,
+                      color: isSelected ? activeColor : inactiveColor,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      // The icon already carries the meaning, so the label is
+                      // capped well below the system maximum: unbounded scaling
+                      // pushes the nav strip over a third of the screen.
+                      textScaler: TextScaler.linear(
+                        MediaQuery.textScalerOf(
+                          context,
+                        ).scale(1).clamp(1.0, 1.3),
+                      ),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w500,
+                        color: isSelected ? activeColor : inactiveColor,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 3),
-                // Gene - Nov, 14, 2026: Keep bottom tab label single-line with ellipsis at larger text scales.
-                // Text(
-                //   label,
-                //   textScaler: TextScaler.linear(
-                //     MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
-                //   ),
-                //   style: TextStyle(
-                //     fontSize: 10,
-                //     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                //     color: isSelected ? activeColor : inactiveColor,
-                //     letterSpacing: -0.1,
-                //   ),
-                // ),
-                Text(
-                  label,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  // The icon already carries the meaning, so the label is
-                  // capped well below the system maximum: unbounded scaling
-                  // pushes the nav strip over a third of the screen.
-                  textScaler: TextScaler.linear(
-                    MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3),
-                  ),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    color: isSelected ? activeColor : inactiveColor,
-                    letterSpacing: -0.1,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

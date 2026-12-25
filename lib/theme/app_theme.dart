@@ -86,8 +86,40 @@ class AppTheme {
     return (lighter + 0.05) / (darker + 0.05);
   }
 
-  static Color readableAccent(Color accent, {required bool isDark}) {
-    final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+  // Gene - Dec, 25, 2026: support custom background/tinted badge contrast and shared AA destructive red
+  // static Color readableAccent(Color accent, {required bool isDark}) {
+  //   final surface = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+  //   if (_contrastRatio(accent, surface) >= 4.8) {
+  //     return accent;
+  //   }
+  //   var hsl = HSLColor.fromColor(accent);
+  //   final step = isDark ? 0.02 : -0.02;
+  //   while (true) {
+  //     final nextLightness = (hsl.lightness + step).clamp(
+  //       isDark ? 0.0 : 0.16,
+  //       isDark ? 0.86 : 1.0,
+  //     );
+  //     if (nextLightness == hsl.lightness) {
+  //       break;
+  //     }
+  //     hsl = hsl.withLightness(nextLightness);
+  //     final candidate = hsl.toColor();
+  //     if (_contrastRatio(candidate, surface) >= 4.8) {
+  //       return candidate;
+  //     }
+  //   }
+  //   return hsl.toColor();
+  // }
+  static Color destructiveColor({required bool isDark}) =>
+      isDark ? Colors.redAccent : const Color(0xFFD70015);
+
+  static Color readableAccent(
+    Color accent, {
+    required bool isDark,
+    Color? background,
+  }) {
+    final surface =
+        background ?? (isDark ? _cardDark : const Color(0xFFF2F2F7));
     if (_contrastRatio(accent, surface) >= 4.8) {
       return accent;
     }
@@ -95,8 +127,8 @@ class AppTheme {
     final step = isDark ? 0.02 : -0.02;
     while (true) {
       final nextLightness = (hsl.lightness + step).clamp(
-        isDark ? 0.0 : 0.16,
-        isDark ? 0.86 : 1.0,
+        isDark ? 0.0 : 0.12,
+        isDark ? 0.94 : 1.0,
       );
       if (nextLightness == hsl.lightness) {
         break;
@@ -108,6 +140,18 @@ class AppTheme {
       }
     }
     return hsl.toColor();
+  }
+
+  static Color readableOnTint(
+    Color accent, {
+    required bool isDark,
+    double tintAlpha = 0.15,
+  }) {
+    final blended = Color.alphaBlend(
+      accent.withValues(alpha: tintAlpha),
+      cardBackground(isDark: isDark),
+    );
+    return readableAccent(accent, isDark: isDark, background: blended);
   }
 
   // Modern iOS Typography (SF Pro style with tightened tracking)

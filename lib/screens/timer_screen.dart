@@ -1434,6 +1434,7 @@ class _TimerScreenState extends State<TimerScreen> {
   }
 
   Widget _buildNextTimerPreview(ColorScheme colorScheme, TextTheme textTheme) {
+    final isDark = colorScheme.brightness == Brightness.dark;
     if (_c.isPreparing.value) {
       final firstTimer = _c.timers.isNotEmpty ? _c.timers[0] : null;
       if (firstTimer == null) return const SizedBox.shrink();
@@ -1448,10 +1449,16 @@ class _TimerScreenState extends State<TimerScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Gene - Dec, 25, 2026: keep next-step preview icons contrast-safe on surface pills
             Icon(
               CupertinoIcons.play_circle,
               size: 15,
-              color: colorScheme.primary,
+              // color: colorScheme.primary,
+              color: AppTheme.readableAccent(
+                colorScheme.primary,
+                isDark: isDark,
+                background: colorScheme.surface,
+              ),
             ),
             const SizedBox(width: 6),
             Flexible(
@@ -1493,7 +1500,17 @@ class _TimerScreenState extends State<TimerScreen> {
             // ),
             // const SizedBox(width: 6),
             if (nextIcon != null) ...[
-              Icon(nextIcon, size: 15, color: nextAccent),
+              // Gene - Dec, 25, 2026: adjust phase icon color for >=4.5:1 contrast on surface pill
+              Icon(
+                nextIcon,
+                size: 15,
+                // color: nextAccent,
+                color: AppTheme.readableAccent(
+                  nextAccent,
+                  isDark: isDark,
+                  background: colorScheme.surface,
+                ),
+              ),
               const SizedBox(width: 6),
             ],
             Flexible(
@@ -1521,7 +1538,17 @@ class _TimerScreenState extends State<TimerScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(CupertinoIcons.repeat, size: 15, color: colorScheme.primary),
+            // Gene - Dec, 25, 2026: keep loop icon contrast-safe on surface pill
+            Icon(
+              CupertinoIcons.repeat,
+              size: 15,
+              // color: colorScheme.primary,
+              color: AppTheme.readableAccent(
+                colorScheme.primary,
+                isDark: isDark,
+                background: colorScheme.surface,
+              ),
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -1581,18 +1608,43 @@ class _TimerScreenState extends State<TimerScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            Text(
-              'Activity Complete!',
-              style: textTheme.headlineLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.8,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Great job! Completed ${_c.timers.length} intervals.',
-              style: textTheme.titleMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
+            // Gene - Dec, 25, 2026: announce routine completion to screen readers
+            // Text(
+            //   'Activity Complete!',
+            //   style: textTheme.headlineLarge?.copyWith(
+            //     fontWeight: FontWeight.w800,
+            //     letterSpacing: -0.8,
+            //   ),
+            // ),
+            // const SizedBox(height: 8),
+            // Text(
+            //   'Great job! Completed ${_c.timers.length} intervals.',
+            //   style: textTheme.titleMedium?.copyWith(
+            //     color: colorScheme.onSurfaceVariant,
+            //   ),
+            // ),
+            Semantics(
+              liveRegion: true,
+              container: true,
+              header: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Activity Complete!',
+                    style: textTheme.headlineLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Great job! Completed ${_c.timers.length} intervals.',
+                    style: textTheme.titleMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
             if (_c.loopCount.value > 0) ...[

@@ -582,13 +582,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ],
                                         ),
                                       ),
-                                      CupertinoSwitch(
-                                        value: appController.soundEnabled.value,
-                                        activeTrackColor: colorScheme.primary,
-                                        onChanged: (value) {
-                                          HapticFeedback.selectionClick();
-                                          controller.toggleSound(value);
-                                        },
+                                      // Gene - Dec, 25, 2026: drop duplicate keyboard focus stop inside tappable switch row
+                                      ExcludeFocus(
+                                        child: CupertinoSwitch(
+                                          value:
+                                              appController.soundEnabled.value,
+                                          activeTrackColor: colorScheme.primary,
+                                          onChanged: (value) {
+                                            HapticFeedback.selectionClick();
+                                            controller.toggleSound(value);
+                                          },
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -677,16 +681,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ],
                                         ),
                                       ),
-                                      CupertinoSwitch(
-                                        value:
-                                            appController
-                                                .vibrationEnabled
-                                                .value,
-                                        activeTrackColor: colorScheme.primary,
-                                        onChanged: (value) {
-                                          HapticFeedback.selectionClick();
-                                          controller.toggleVibration(value);
-                                        },
+                                      // Gene - Dec, 25, 2026: drop duplicate keyboard focus stop inside tappable switch row
+                                      ExcludeFocus(
+                                        child: CupertinoSwitch(
+                                          value:
+                                              appController
+                                                  .vibrationEnabled
+                                                  .value,
+                                          activeTrackColor: colorScheme.primary,
+                                          onChanged: (value) {
+                                            HapticFeedback.selectionClick();
+                                            controller.toggleVibration(value);
+                                          },
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -780,21 +787,24 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ],
                                         ),
                                       ),
-                                      CupertinoSwitch(
-                                        key: const Key(
-                                          'settings-countdown-beeps',
+                                      // Gene - Dec, 25, 2026: drop duplicate keyboard focus stop inside tappable switch row
+                                      ExcludeFocus(
+                                        child: CupertinoSwitch(
+                                          key: const Key(
+                                            'settings-countdown-beeps',
+                                          ),
+                                          value:
+                                              appController
+                                                  .countdownBeepsEnabled
+                                                  .value,
+                                          activeTrackColor: colorScheme.primary,
+                                          onChanged: (value) {
+                                            HapticFeedback.selectionClick();
+                                            controller.toggleCountdownBeeps(
+                                              value,
+                                            );
+                                          },
                                         ),
-                                        value:
-                                            appController
-                                                .countdownBeepsEnabled
-                                                .value,
-                                        activeTrackColor: colorScheme.primary,
-                                        onChanged: (value) {
-                                          HapticFeedback.selectionClick();
-                                          controller.toggleCountdownBeeps(
-                                            value,
-                                          );
-                                        },
                                       ),
                                     ],
                                   ),
@@ -887,21 +897,24 @@ class _SettingsScreenState extends State<SettingsScreen>
                                           ],
                                         ),
                                       ),
-                                      CupertinoSwitch(
-                                        key: const Key(
-                                          'settings-halfway-warning',
+                                      // Gene - Dec, 25, 2026: drop duplicate keyboard focus stop inside tappable switch row
+                                      ExcludeFocus(
+                                        child: CupertinoSwitch(
+                                          key: const Key(
+                                            'settings-halfway-warning',
+                                          ),
+                                          value:
+                                              appController
+                                                  .halfwayWarningEnabled
+                                                  .value,
+                                          activeTrackColor: colorScheme.primary,
+                                          onChanged: (value) {
+                                            HapticFeedback.selectionClick();
+                                            controller.toggleHalfwayWarning(
+                                              value,
+                                            );
+                                          },
                                         ),
-                                        value:
-                                            appController
-                                                .halfwayWarningEnabled
-                                                .value,
-                                        activeTrackColor: colorScheme.primary,
-                                        onChanged: (value) {
-                                          HapticFeedback.selectionClick();
-                                          controller.toggleHalfwayWarning(
-                                            value,
-                                          );
-                                        },
                                       ),
                                     ],
                                   ),
@@ -1230,8 +1243,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                            // Gene - Dec, 25, 2026: widen trailing cap slightly so developer link fits better at large text scale
                             trailing: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 140),
+                              // constraints: const BoxConstraints(maxWidth: 140),
+                              constraints: const BoxConstraints(maxWidth: 168),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 mainAxisAlignment: MainAxisAlignment.end,

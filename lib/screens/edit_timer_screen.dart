@@ -598,14 +598,29 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                             (_iconName == null &&
                                 !_phase.isNone &&
                                 _phase.icon == option.icon);
-                        // Gene - Dec, 25, 2026: expose selected state semantics on icon picker grid items
+                        // Gene - Dec, 25, 2026: keep InkWell in semantics tree so screen readers can activate icon tiles
+                        // return Semantics(
+                        //   button: true,
+                        //   selected: isSelected,
+                        //   label: option.label,
+                        //   excludeSemantics: true,
+                        //   child: Tooltip(
+                        //     message: option.label,
+                        //     child: InkWell(
+                        //       onTap: () {
+                        //         unawaited(HapticFeedback.selectionClick());
+                        //         setState(() => _iconName = option.key);
+                        //         Navigator.pop(sheetContext);
+                        //       },
+                        //       borderRadius: BorderRadius.circular(12),
+                        //       child: Container(
                         return Semantics(
                           button: true,
                           selected: isSelected,
                           label: option.label,
-                          excludeSemantics: true,
                           child: Tooltip(
                             message: option.label,
+                            excludeFromSemantics: true,
                             child: InkWell(
                               onTap: () {
                                 unawaited(HapticFeedback.selectionClick());
@@ -613,59 +628,61 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                                 Navigator.pop(sheetContext);
                               },
                               borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color:
-                                      isSelected
-                                          ? accent.withValues(alpha: 0.16)
-                                          : theme.scaffoldBackgroundColor,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
+                              child: ExcludeSemantics(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color:
                                         isSelected
-                                            ? accent
-                                            : AppTheme.separator(
-                                              isDark: isDark,
-                                            ),
-                                    width: isSelected ? 1.4 : 0.8,
-                                  ),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      option.icon,
-                                      size: 22,
+                                            ? accent.withValues(alpha: 0.16)
+                                            : theme.scaffoldBackgroundColor,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
                                       color:
                                           isSelected
-                                              ? readableAccent
-                                              : colorScheme.onSurface,
+                                              ? accent
+                                              : AppTheme.separator(
+                                                isDark: isDark,
+                                              ),
+                                      width: isSelected ? 1.4 : 0.8,
                                     ),
-                                    const SizedBox(height: 4),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        option.label,
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight:
-                                              isSelected
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w500,
-                                          color:
-                                              isSelected
-                                                  ? readableAccent
-                                                  : colorScheme
-                                                      .onSurfaceVariant,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        option.icon,
+                                        size: 22,
+                                        color:
+                                            isSelected
+                                                ? readableAccent
+                                                : colorScheme.onSurface,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          option.label,
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight:
+                                                isSelected
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                            color:
+                                                isSelected
+                                                    ? readableAccent
+                                                    : colorScheme
+                                                        .onSurfaceVariant,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -1239,10 +1256,12 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      // Gene - Dec, 25, 2026: allow 2 lines so long durations don't clip at 2.0x text scale
                       Expanded(
                         child: Text(
                           _formatDuration(),
-                          maxLines: 1,
+                          // maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
@@ -1351,12 +1370,14 @@ class _EditTimerScreenState extends State<EditTimerScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      // Gene - Dec, 25, 2026: allow 2 lines so sound names don't clip at 2.0x text scale
                       Expanded(
                         child: Text(
                           _selectedAlarmSound != null
                               ? _selectedAlarmSound!.displayName
                               : 'Default App Sound',
-                          maxLines: 1,
+                          // maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w600,

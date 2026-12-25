@@ -625,10 +625,22 @@ class IntervalTimerListScreen extends StatelessWidget {
                                                             dialogContext,
                                                             true,
                                                           ),
-                                                      child: const Text(
+                                                      // Gene - Dec, 25, 2026: use contrast-safe destructive red in delete dialog
+                                                      // child: const Text(
+                                                      //   'Delete',
+                                                      //   style: TextStyle(
+                                                      //     color: Colors.red,
+                                                      //     fontWeight:
+                                                      //         FontWeight.bold,
+                                                      //   ),
+                                                      // ),
+                                                      child: Text(
                                                         'Delete',
                                                         style: TextStyle(
-                                                          color: Colors.red,
+                                                          color:
+                                                              AppTheme.destructiveColor(
+                                                                isDark: isDark,
+                                                              ),
                                                           fontWeight:
                                                               FontWeight.bold,
                                                         ),
@@ -1541,9 +1553,14 @@ class IntervalTimerListScreen extends StatelessWidget {
                                       ),
                                       shape: BoxShape.circle,
                                     ),
+                                    // Gene - Dec, 25, 2026: keep preset icon contrast >= 4.5:1 on tinted circle
                                     child: Icon(
                                       preset.icon,
-                                      color: colorScheme.primary,
+                                      // color: colorScheme.primary,
+                                      color: AppTheme.readableOnTint(
+                                        colorScheme.primary,
+                                        isDark: isDark,
+                                      ),
                                       size: 20,
                                     ),
                                   ),

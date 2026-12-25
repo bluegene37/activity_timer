@@ -85,8 +85,9 @@ dart format --output=none --set-exit-if-changed lib test
 # Verify static analysis (0 errors, 0 warnings, 0 infos)
 flutter analyze --fatal-infos
 
-# Run full test suite (270 passing tests)
+# Run full test suite (323 passing Flutter tests + 32 Python script tests)
 flutter test
+python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 # Optional local unsigned archive sanity check
 flutter build ipa --release --no-codesign --obfuscate --split-debug-info=build/symbols/ios

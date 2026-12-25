@@ -1058,11 +1058,13 @@ class ActivityListScreen extends StatelessWidget {
                   color: badgeColor.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
                 ),
+                // Gene - Dec, 25, 2026: keep preset icon contrast >= 4.5:1 on tinted circle
                 child: Icon(
                   isFitness
                       ? CupertinoIcons.bolt_fill
                       : CupertinoIcons.briefcase_fill,
-                  color: badgeColor,
+                  // color: badgeColor,
+                  color: AppTheme.readableOnTint(badgeColor, isDark: isDark),
                   size: 20,
                 ),
               ),
@@ -1085,10 +1087,15 @@ class ActivityListScreen extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     const SizedBox(height: 3),
+                    // Gene - Dec, 25, 2026: keep preset summary text readable on light/dark cards
                     Text(
                       '${preset.timers.length} intervals • ${controller.formatTotalDuration(preset.totalDuration)}',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.primary,
+                        // color: colorScheme.primary,
+                        color: AppTheme.readableAccent(
+                          colorScheme.primary,
+                          isDark: isDark,
+                        ),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1224,11 +1231,16 @@ class ActivityListScreen extends StatelessWidget {
                                         style: theme.textTheme.bodySmall,
                                       ),
                                       const SizedBox(height: 4),
+                                      // Gene - Dec, 25, 2026: keep stats values readable across all theme accents
                                       Text(
                                         '${historyList.length}',
                                         style: theme.textTheme.headlineMedium
                                             ?.copyWith(
-                                              color: colorScheme.primary,
+                                              // color: colorScheme.primary,
+                                              color: AppTheme.readableAccent(
+                                                colorScheme.primary,
+                                                isDark: isDark,
+                                              ),
                                               fontWeight: FontWeight.w800,
                                             ),
                                       ),
@@ -1263,11 +1275,16 @@ class ActivityListScreen extends StatelessWidget {
                                         style: theme.textTheme.bodySmall,
                                       ),
                                       const SizedBox(height: 4),
+                                      // Gene - Dec, 25, 2026: keep stats total time readable across all theme accents
                                       Text(
                                         formattedTotalTime,
                                         style: theme.textTheme.headlineMedium
                                             ?.copyWith(
-                                              color: colorScheme.primary,
+                                              // color: colorScheme.primary,
+                                              color: AppTheme.readableAccent(
+                                                colorScheme.primary,
+                                                isDark: isDark,
+                                              ),
                                               fontWeight: FontWeight.w800,
                                             ),
                                       ),
@@ -1581,10 +1598,21 @@ class ActivityListScreen extends StatelessWidget {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text(
+                // Gene - Dec, 25, 2026: use contrast-safe destructive red in light and dark dialogs
+                // child: const Text(
+                //   'Delete',
+                //   style: TextStyle(
+                //     color: Colors.red,
+                //     fontWeight: FontWeight.bold,
+                //   ),
+                // ),
+                child: Text(
                   'Delete',
                   style: TextStyle(
-                    color: Colors.red,
+                    color: AppTheme.destructiveColor(
+                      isDark:
+                          Theme.of(dialogContext).brightness == Brightness.dark,
+                    ),
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1636,10 +1664,15 @@ class ActivityListScreen extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Gene - Dec, 25, 2026: keep Quick Timer icon contrast-safe on light/dark cards
                       Icon(
                         CupertinoIcons.timer_fill,
                         size: 16,
-                        color: colorScheme.primary,
+                        // color: colorScheme.primary,
+                        color: AppTheme.readableAccent(
+                          colorScheme.primary,
+                          isDark: isDark,
+                        ),
                       ),
                       const SizedBox(width: 6),
                       Flexible(

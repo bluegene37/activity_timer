@@ -76,9 +76,10 @@ class _ColorSelectorState extends State<ColorSelector> {
     }
   }
 
-  bool _isLightColor(Color color) {
-    return color.computeLuminance() > 0.5;
-  }
+  // Gene - Dec, 25, 2026: replaced by AppTheme.onColor for contrast-safe checkmark ink
+  // bool _isLightColor(Color color) {
+  //   return color.computeLuminance() > 0.5;
+  // }
 
   @override
   void dispose() {
@@ -88,11 +89,17 @@ class _ColorSelectorState extends State<ColorSelector> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedBorderColor = isDark ? Colors.white : const Color(0xFF1C1C1E);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Gene - Dec, 25, 2026: bump strip height to 54 so 48dp swatch hit targets fit cleanly
+        // SizedBox(
+        //   height: 52,
         SizedBox(
-          height: 52,
+          height: 54,
           child: ListView.builder(
             controller: _scrollController,
             scrollDirection: Axis.horizontal,
@@ -101,8 +108,10 @@ class _ColorSelectorState extends State<ColorSelector> {
             itemBuilder: (context, index) {
               final color = _colorOptions[index];
               final isSelected = color.toARGB32() == _selectedColor.toARGB32();
-              final iconColor =
-                  _isLightColor(color) ? Colors.black : Colors.white;
+              // Gene - Dec, 25, 2026: use AppTheme.onColor so checkmarks pass contrast on mint, green, and orange
+              // final iconColor =
+              //     _isLightColor(color) ? Colors.black : Colors.white;
+              final iconColor = AppTheme.onColor(color);
 
               // Gene - Nov, 14, 2026: Wrap color swatch in Semantics(button: true, selected, label) so WCAG labeledTapTargetGuideline and screen readers identify each swatch.
               // return GestureDetector(
@@ -141,12 +150,59 @@ class _ColorSelectorState extends State<ColorSelector> {
               //             : null,
               //   ),
               // );
-              // Gene - Dec, 25, 2026: use InkWell inside Material so keyboard focus reaches color swatches
+              // Gene - Dec, 25, 2026: keep InkWell in semantics tree for VoiceOver/TalkBack activation, use contrasting selection ring, and keep 48dp touch target
+              // return Semantics(
+              //   button: true,
+              //   selected: isSelected,
+              //   label: '${_colorNames[index]} accent color',
+              //   excludeSemantics: true,
+              //   child: Material(
+              //     type: MaterialType.transparency,
+              //     child: InkWell(
+              //       customBorder: const CircleBorder(),
+              //       onTap: () {
+              //         HapticFeedback.selectionClick();
+              //         setState(() {
+              //           _selectedColor = color;
+              //         });
+              //         widget.onColorSelected(color);
+              //       },
+              //       child: Container(
+              //         width: 44,
+              //         height: 44,
+              //         margin: const EdgeInsets.symmetric(
+              //           horizontal: 5,
+              //           vertical: 4,
+              //         ),
+              //         decoration: BoxDecoration(
+              //           color: color,
+              //           shape: BoxShape.circle,
+              //           border: Border.all(
+              //             color: isSelected ? Colors.white : Colors.transparent,
+              //             width: 2.5,
+              //           ),
+              //           boxShadow: [
+              //             BoxShadow(
+              //               color: color.withValues(
+              //                 alpha: isSelected ? 0.45 : 0.2,
+              //               ),
+              //               blurRadius: isSelected ? 8 : 4,
+              //               offset: const Offset(0, 2),
+              //             ),
+              //           ],
+              //         ),
+              //         child:
+              //             isSelected
+              //                 ? Icon(Icons.check, color: iconColor, size: 20)
+              //                 : null,
+              //       ),
+              //     ),
+              //   ),
+              // );
               return Semantics(
                 button: true,
                 selected: isSelected,
                 label: '${_colorNames[index]} accent color',
-                excludeSemantics: true,
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
@@ -158,34 +214,45 @@ class _ColorSelectorState extends State<ColorSelector> {
                       });
                       widget.onColorSelected(color);
                     },
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: isSelected ? Colors.white : Colors.transparent,
-                          width: 2.5,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: color.withValues(
-                              alpha: isSelected ? 0.45 : 0.2,
+                    child: ExcludeSemantics(
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color:
+                                    isSelected
+                                        ? selectedBorderColor
+                                        : Colors.transparent,
+                                width: 2.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: color.withValues(
+                                    alpha: isSelected ? 0.45 : 0.2,
+                                  ),
+                                  blurRadius: isSelected ? 8 : 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
                             ),
-                            blurRadius: isSelected ? 8 : 4,
-                            offset: const Offset(0, 2),
+                            child:
+                                isSelected
+                                    ? Icon(
+                                      Icons.check,
+                                      color: iconColor,
+                                      size: 20,
+                                    )
+                                    : null,
                           ),
-                        ],
+                        ),
                       ),
-                      child:
-                          isSelected
-                              ? Icon(Icons.check, color: iconColor, size: 20)
-                              : null,
                     ),
                   ),
                 ),

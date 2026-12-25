@@ -1,7 +1,9 @@
 # Privacy Policy for Activity Timer
 
+<!-- Gene - Dec, 25, 2026: align storage wording and Android permissions with AndroidManifest.xml -->
+<!-- **Last Updated:** September 20, 2026 -->
 **Effective Date:** September 20, 2026  
-**Last Updated:** September 20, 2026  
+**Last Updated:** December 25, 2026  
 
 This Privacy Policy describes how **Activity Timer** (Package: `dev.genexis.activitytimer`), developed by **Gene Ray Medel** ("we", "us", or "our"), handles your information when you use our mobile application.
 
@@ -27,7 +29,9 @@ All routines, intervals, recipes, and preferences you configure are stored **str
 - **Coffee Pour-Over Recipes & Pour Schedules**
 - **App Preferences** (theme modes, sound alerts, wake-lock behavior, display preferences)
 
-This data is maintained locally using encrypted/embedded on-device storage (`Hive CE`). It never leaves your device and is deleted if you uninstall the app or clear app storage.
+<!-- Gene - Dec, 25, 2026: Hive CE uses embedded on-device storage without app-level encryption -->
+<!-- This data is maintained locally using encrypted/embedded on-device storage (`Hive CE`). It never leaves your device and is deleted if you uninstall the app or clear app storage. -->
+This data is maintained locally using embedded on-device storage (`Hive CE`). It never leaves your device and is deleted if you uninstall the app or clear app storage.
 
 ---
 
@@ -36,7 +40,10 @@ This data is maintained locally using encrypted/embedded on-device storage (`Hiv
 Activity Timer requests only the minimum permissions necessary to deliver essential timer and alarm functionality:
 
 - **Post Notifications (`POST_NOTIFICATIONS`):** Delivers a notification when an activity, interval period, or pour-over phase completes while the app is in the background.
-- **Exact Alarms (`USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`):** Allows timer alerts to ring at the exact scheduled second without operating system throttling or power-saving drift.
+<!-- Gene - Dec, 25, 2026: drop removed USE_EXACT_ALARM and document USE_FULL_SCREEN_INTENT -->
+<!-- - **Exact Alarms (`USE_EXACT_ALARM`, `SCHEDULE_EXACT_ALARM`):** Allows timer alerts to ring at the exact scheduled second without operating system throttling or power-saving drift. -->
+- **Exact Alarms (`SCHEDULE_EXACT_ALARM`):** Allows timer alerts to ring at the exact scheduled second without operating system throttling or power-saving drift.
+- **Full-Screen Alerts (`USE_FULL_SCREEN_INTENT`):** Shows audible completion alerts over the lock screen on Android 14+ devices.
 - **Vibration (`VIBRATE`):** Haptic and vibration feedback when timer milestones and completion alarms sound.
 - **Wake Lock (`WAKELOCK`):** Keeps your display awake during an active timer or workout session when explicitly toggled on in settings.
 - **Reboot Completed (`RECEIVE_BOOT_COMPLETED`):** Restores any pending scheduled reminder alarms if the device reboots.

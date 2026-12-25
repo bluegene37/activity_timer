@@ -87,8 +87,22 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      // Gene - Dec, 25, 2026: inject fixed clock and noop scheduler so cold timezone init cannot drift +15s from 1:15 to 1:14
+      // await tester.pumpWidget(
+      //   MaterialApp(home: TimerScreen(sequence: buildSequence())),
+      // );
+      final sequence = buildSequence();
+      final fixedNow = DateTime(2026, 12, 25, 12, 0);
+      final controller = ActivityRunController(
+        sequence: sequence,
+        cuePlayer: _SilentCuePlayer(),
+        scheduler: NoopAlarmScheduler(),
+        clock: () => fixedNow,
+      )..onInit();
       await tester.pumpWidget(
-        MaterialApp(home: TimerScreen(sequence: buildSequence())),
+        MaterialApp(
+          home: TimerScreen(sequence: sequence, controller: controller),
+        ),
       );
       await tester.pump();
 
@@ -132,7 +146,8 @@ void main() {
 
       // The pending-timer check runs before addTearDown, so stop the
       // session inside the body.
-      ActivitySessionService().clear();
+      // ActivitySessionService().clear();
+      controller.onClose();
     },
   );
 

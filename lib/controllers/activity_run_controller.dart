@@ -1392,6 +1392,17 @@ class ActivityRunController {
           (LocalNotificationAlarmScheduler.idSpaceSize - 1)) +
       1;
 
+  // Gene - Dec, 25, 2026: keep the final completion alarm in the last slot when a non-looping routine has more than 20 remaining steps
+  // List<ScheduledAlarm> pendingAlarms() {
+  //   final alarms = <ScheduledAlarm>[];
+  //   var offsetMs = remainingMsNow;
+  //   if (offsetMs <= 0 || timers.isEmpty) {
+  //     return alarms;
+  //   }
+  //   final from = _now();
+  //   const maxPending = LocalNotificationAlarmScheduler.maxPendingPerSession;
+  //   ...
+  // }
   List<ScheduledAlarm> pendingAlarms() {
     final alarms = <ScheduledAlarm>[];
     var offsetMs = remainingMsNow;
@@ -1402,6 +1413,9 @@ class ActivityRunController {
     const maxPending = LocalNotificationAlarmScheduler.maxPendingPerSession;
 
     if (isPreparing.value) {
+      final totalBoundaries = 1 + timers.length;
+      final needsFinalSlot = !loopEnabled.value && totalBoundaries > maxPending;
+      final regularCap = needsFinalSlot ? maxPending - 1 : maxPending;
       alarms.add(
         ScheduledAlarm(
           id: 0,
@@ -1413,22 +1427,40 @@ class ActivityRunController {
           muted: isMuted.value,
         ),
       );
-      for (var i = 0; i < timers.length && alarms.length < maxPending; i++) {
+      for (var i = 0; i < timers.length; i++) {
         offsetMs += timers[i].durationInSeconds * 1000;
-        alarms.add(
-          ScheduledAlarm(
-            id: _alarmIdForStep(i),
-            at: from.add(Duration(milliseconds: offsetMs)),
-            title: sequence.name,
-            body: _bodyFor(i),
-            sound: _soundFor(i),
-            isCompletion: _endsSessionAt(i),
-            payload: 'activity:${sequence.id}',
-            muted: isMuted.value,
-          ),
-        );
+        if (alarms.length < regularCap) {
+          alarms.add(
+            ScheduledAlarm(
+              id: _alarmIdForStep(i),
+              at: from.add(Duration(milliseconds: offsetMs)),
+              title: sequence.name,
+              body: _bodyFor(i),
+              sound: _soundFor(i),
+              isCompletion: _endsSessionAt(i),
+              payload: 'activity:${sequence.id}',
+              muted: isMuted.value,
+            ),
+          );
+        } else if (needsFinalSlot && i == timers.length - 1) {
+          alarms.add(
+            ScheduledAlarm(
+              id: _alarmIdForStep(i),
+              at: from.add(Duration(milliseconds: offsetMs)),
+              title: sequence.name,
+              body: _bodyFor(i),
+              sound: _soundFor(i),
+              isCompletion: true,
+              payload: 'activity:${sequence.id}',
+              muted: isMuted.value,
+            ),
+          );
+        }
       }
     } else {
+      final totalBoundaries = timers.length - currentIndex.value;
+      final needsFinalSlot = !loopEnabled.value && totalBoundaries > maxPending;
+      final regularCap = needsFinalSlot ? maxPending - 1 : maxPending;
       alarms.add(
         ScheduledAlarm(
           id: _alarmIdForStep(currentIndex.value),
@@ -1441,24 +1473,35 @@ class ActivityRunController {
           muted: isMuted.value,
         ),
       );
-      for (
-        var i = currentIndex.value + 1;
-        i < timers.length && alarms.length < maxPending;
-        i++
-      ) {
+      for (var i = currentIndex.value + 1; i < timers.length; i++) {
         offsetMs += timers[i].durationInSeconds * 1000;
-        alarms.add(
-          ScheduledAlarm(
-            id: _alarmIdForStep(i),
-            at: from.add(Duration(milliseconds: offsetMs)),
-            title: sequence.name,
-            body: _bodyFor(i),
-            sound: _soundFor(i),
-            isCompletion: _endsSessionAt(i),
-            payload: 'activity:${sequence.id}',
-            muted: isMuted.value,
-          ),
-        );
+        if (alarms.length < regularCap) {
+          alarms.add(
+            ScheduledAlarm(
+              id: _alarmIdForStep(i),
+              at: from.add(Duration(milliseconds: offsetMs)),
+              title: sequence.name,
+              body: _bodyFor(i),
+              sound: _soundFor(i),
+              isCompletion: _endsSessionAt(i),
+              payload: 'activity:${sequence.id}',
+              muted: isMuted.value,
+            ),
+          );
+        } else if (needsFinalSlot && i == timers.length - 1) {
+          alarms.add(
+            ScheduledAlarm(
+              id: _alarmIdForStep(i),
+              at: from.add(Duration(milliseconds: offsetMs)),
+              title: sequence.name,
+              body: _bodyFor(i),
+              sound: _soundFor(i),
+              isCompletion: true,
+              payload: 'activity:${sequence.id}',
+              muted: isMuted.value,
+            ),
+          );
+        }
       }
     }
 
