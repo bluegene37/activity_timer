@@ -35,9 +35,14 @@ import flutter_local_notifications
 //     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 //   }
 // }
+// Gene - Dec, 26, 2026: conform AppDelegate to AVSpeechSynthesizerDelegate for offline voice coaching
+// @main
+// @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+//   private var platformChannel: FlutterMethodChannel?
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVSpeechSynthesizerDelegate {
   private var platformChannel: FlutterMethodChannel?
+  private var speechSynthesizer: AVSpeechSynthesizer?
 
   override func application(
     _ application: UIApplication,
@@ -100,7 +105,12 @@ import flutter_local_notifications
           }
         }
       // Gene - Dec, 21, 2026: un-duck other apps after cue playback and check bundled wav files
+      // Gene - Dec, 26, 2026: skip deactivating audio session while AVSpeechSynthesizer is still talking
       case "deactivateAudioSession":
+        if self.speechSynthesizer?.isSpeaking == true {
+          result(true)
+          return
+        }
         do {
           try AVAudioSession.sharedInstance().setActive(
             false,
@@ -109,6 +119,34 @@ import flutter_local_notifications
           result(true)
         } catch {
           result(false)
+        }
+      // Gene - Dec, 26, 2026: offline TTS voice cues via AVSpeechSynthesizer with music ducking
+      case "speak":
+        guard
+          let args = call.arguments as? [String: Any],
+          let rawText = args["text"] as? String
+        else {
+          result(false)
+          return
+        }
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+          result(false)
+          return
+        }
+        let requestedRate = (args["rate"] as? NSNumber)?.doubleValue ?? 0.5
+        DispatchQueue.main.async { [weak self] in
+          guard let self = self else {
+            result(false)
+            return
+          }
+          self.speakOffline(text: text, requestedRate: requestedRate)
+          result(true)
+        }
+      case "stopSpeech":
+        DispatchQueue.main.async { [weak self] in
+          self?.stopOfflineSpeech()
+          result(true)
         }
       case "hasBundledSound":
         guard
@@ -163,5 +201,77 @@ import flutter_local_notifications
       options.insert(.sound)
     }
     completionHandler(options)
+  }
+
+  // Gene - Dec, 26, 2026: configure playback+ducking session and speak via AVSpeechSynthesizer
+  private func speakOffline(text: String, requestedRate: Double) {
+    let synth: AVSpeechSynthesizer
+    if let existing = self.speechSynthesizer {
+      synth = existing
+    } else {
+      let created = AVSpeechSynthesizer()
+      created.delegate = self
+      self.speechSynthesizer = created
+      synth = created
+    }
+    do {
+      let session = AVAudioSession.sharedInstance()
+      try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+      try session.setActive(true)
+    } catch {}
+
+    if synth.isSpeaking {
+      synth.stopSpeaking(at: .immediate)
+    }
+
+    let utterance = AVSpeechUtterance(string: text)
+    let multiplier: Float
+    if requestedRate <= 0.44 {
+      multiplier = 0.85
+    } else if requestedRate >= 0.56 {
+      multiplier = 1.15
+    } else {
+      multiplier = 1.0
+    }
+    let scaled = AVSpeechUtteranceDefaultSpeechRate * multiplier
+    utterance.rate = min(
+      max(scaled, AVSpeechUtteranceMinimumSpeechRate),
+      AVSpeechUtteranceMaximumSpeechRate
+    )
+    synth.speak(utterance)
+  }
+
+  private func stopOfflineSpeech() {
+    if let synth = self.speechSynthesizer, synth.isSpeaking {
+      synth.stopSpeaking(at: .immediate)
+    }
+    deactivateSpeechAudioSession()
+  }
+
+  private func deactivateSpeechAudioSession() {
+    do {
+      try AVAudioSession.sharedInstance().setActive(
+        false,
+        options: .notifyOthersOnDeactivation
+      )
+    } catch {}
+  }
+
+  func speechSynthesizer(
+    _ synthesizer: AVSpeechSynthesizer,
+    didFinish utterance: AVSpeechUtterance
+  ) {
+    if !synthesizer.isSpeaking {
+      deactivateSpeechAudioSession()
+    }
+  }
+
+  func speechSynthesizer(
+    _ synthesizer: AVSpeechSynthesizer,
+    didCancel utterance: AVSpeechUtterance
+  ) {
+    if !synthesizer.isSpeaking {
+      deactivateSpeechAudioSession()
+    }
   }
 }

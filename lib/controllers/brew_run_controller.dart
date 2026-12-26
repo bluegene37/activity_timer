@@ -3,13 +3,17 @@ import 'dart:async';
 import 'package:signals/signals_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../components/visual_pulse_overlay.dart';
 import '../models/brew_recipe.dart';
 // Gene - Dec, 21, 2026: log completed brews into session history
 import '../models/session_history.dart';
+import '../models/settings.dart';
 import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 // Gene - Nov, 7, 2026: Added DatabaseService import for active brew session persistence.
 import '../services/database_service.dart';
+// Gene - Dec, 26, 2026: import VoiceCoach for offline spoken brew cues
+import '../services/voice_coach.dart';
 // Gene - Nov, 22, 2026: Use WakelockCoordinator so ending/pausing a brew never disables screen wakelock while another session runs.
 import '../services/wakelock_coordinator.dart';
 
@@ -17,14 +21,46 @@ import '../services/wakelock_coordinator.dart';
 /// step the controller also reports whether the pour window is still open, so
 /// the screen can say POUR then WAIT.
 class BrewRunController {
+  // Gene - Dec, 26, 2026: inject optional VoiceCoach for offline spoken pour and completion cues
+  // BrewRunController({
+  //   required this.recipe,
+  //   CuePlayer? cuePlayer,
+  //   AlarmScheduler? scheduler,
+  //   DateTime Function()? clock,
+  //   Future<void> Function(SessionHistory)? historyLogger,
+  //   this.tickInterval = const Duration(milliseconds: 200),
+  // }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
+  // Gene - Dec, 26, 2026: add optional recipeSaver callback for saving pre-brew dose/ratio overrides
+  // BrewRunController({
+  //   required this.recipe,
+  //   CuePlayer? cuePlayer,
+  //   AlarmScheduler? scheduler,
+  //   VoiceCoach? voiceCoach,
+  //   DateTime Function()? clock,
+  //   Future<void> Function(SessionHistory)? historyLogger,
+  //   this.tickInterval = const Duration(milliseconds: 200),
+  // }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
+  //      _voiceCoach = voiceCoach ?? PlatformVoiceCoach(),
+  //      _scheduler =
+  //          scheduler ??
+  //          LocalNotificationAlarmScheduler(
+  //            idBase: LocalNotificationAlarmScheduler.brewIdBase,
+  //          ),
+  //      _now = clock ?? DateTime.now,
+  //      _logHistory =
+  //          historyLogger ??
+  //          ((history) => DatabaseService().logSessionHistory(history));
   BrewRunController({
     required this.recipe,
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
+    VoiceCoach? voiceCoach,
     DateTime Function()? clock,
     Future<void> Function(SessionHistory)? historyLogger,
+    Future<void> Function(BrewRecipe)? recipeSaver,
     this.tickInterval = const Duration(milliseconds: 200),
   }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
+       _voiceCoach = voiceCoach ?? PlatformVoiceCoach(),
        _scheduler =
            scheduler ??
            LocalNotificationAlarmScheduler(
@@ -33,15 +69,21 @@ class BrewRunController {
        _now = clock ?? DateTime.now,
        _logHistory =
            historyLogger ??
-           ((history) => DatabaseService().logSessionHistory(history));
+           ((history) => DatabaseService().logSessionHistory(history)),
+       _saveRecipe =
+           recipeSaver ??
+           ((updated) => DatabaseService().updateBrewRecipe(updated));
 
   BrewRecipe recipe;
   final Duration tickInterval;
 
   final CuePlayer _cuePlayer;
   final AlarmScheduler _scheduler;
+  // Gene - Dec, 26, 2026: offline voice coach collaborator
+  final VoiceCoach _voiceCoach;
   final DateTime Function() _now;
   final Future<void> Function(SessionHistory) _logHistory;
+  final Future<void> Function(BrewRecipe) _saveRecipe;
 
   final stepIndex = signal(0);
   final elapsedInStepMs = signal(0);
@@ -49,20 +91,151 @@ class BrewRunController {
   final isFinished = signal(false);
   // Gene - Dec, 21, 2026: per-session mute toggle, pour-end cue flag, and close guard
   final isMuted = signal(false);
+  // Gene - Dec, 26, 2026: per-session voice toggle, pulse cue, live scaling overrides, and actual drawdown seconds
+  final isVoiceEnabled = signal<bool>(AppSettings().voiceCoachingEnabled);
+  final pulseCue = signal<PulseCue?>(null);
+  late final activeDoseGrams = signal<double>(recipe.doseGrams);
+  late final activeRatio = signal<double>(recipe.ratio);
+  final actualTotalSeconds = signal<int?>(null);
 
   Timer? _ticker;
+  Timer? _speechDelayTimer;
   DateTime? _stepStartedAt;
   int _carriedMs = 0;
+  int _pulseSeq = 0;
   bool _pourWindowCuePlayed = false;
   bool _isClosed = false;
 
-  BrewStep get currentStep => recipe.steps[stepIndex.value];
+  void _emitPulse(PulseKind kind) {
+    pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
+  }
 
-  int? get currentTarget => recipe.targetGramsAt(stepIndex.value);
+  void _cancelPendingSpeech() {
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
+    unawaited(_voiceCoach.stop());
+  }
 
-  int? get currentAdded => recipe.addedGramsAt(stepIndex.value);
+  void _scheduleSpeech(String text, {bool afterChime = true}) {
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
+    if (_isClosed || isMuted.value || !isVoiceEnabled.value) {
+      return;
+    }
+    if (!afterChime) {
+      unawaited(_voiceCoach.speak(text));
+      return;
+    }
+    _speechDelayTimer = Timer(const Duration(milliseconds: 280), () {
+      _speechDelayTimer = null;
+      if (_isClosed || isMuted.value || !isVoiceEnabled.value) {
+        return;
+      }
+      unawaited(_voiceCoach.speak(text));
+    });
+  }
 
-  double? get currentRate => recipe.pourRateAt(stepIndex.value);
+  void toggleVoice() {
+    isVoiceEnabled.value = !isVoiceEnabled.value;
+    if (!isVoiceEnabled.value) {
+      _cancelPendingSpeech();
+    }
+    unawaited(_persistSession());
+  }
+
+  // Gene - Dec, 26, 2026: route targets/rates through effectiveRecipe and compute live pour pacer values
+  BrewRecipe get effectiveRecipe =>
+      hasScalingOverride
+          ? recipe.copyWith(
+            doseGrams: activeDoseGrams.value,
+            ratio: activeRatio.value,
+          )
+          : recipe;
+
+  bool get canScale =>
+      !isRunning.value &&
+      !isFinished.value &&
+      stepIndex.value == 0 &&
+      elapsedInStepMs.value == 0;
+
+  bool get hasScalingOverride =>
+      activeDoseGrams.value != recipe.doseGrams ||
+      activeRatio.value != recipe.ratio;
+
+  bool get isOnFinalStep => stepIndex.value == recipe.steps.length - 1;
+
+  BrewStep get currentStep => effectiveRecipe.steps[stepIndex.value];
+
+  int? get currentTarget => effectiveRecipe.targetGramsAt(stepIndex.value);
+
+  int? get currentAdded => effectiveRecipe.addedGramsAt(stepIndex.value);
+
+  double? get currentRate => effectiveRecipe.pourRateAt(stepIndex.value);
+
+  /// Cumulative water target of the last pour before [stepIndex], or 0.
+  int get previousTargetGrams {
+    for (var i = stepIndex.value - 1; i >= 0; i--) {
+      final earlier = effectiveRecipe.targetGramsAt(i);
+      if (earlier != null) {
+        return earlier;
+      }
+    }
+    return 0;
+  }
+
+  /// Fraction (0..1) through the current step's pour window, or null when not a pour.
+  double? get pourWindowProgress {
+    final window = currentStep.pourSeconds;
+    if (!currentStep.isPour || window == null || window <= 0) {
+      return null;
+    }
+    return (elapsedInStepMs.value / (window * 1000)).clamp(0.0, 1.0);
+  }
+
+  /// Live interpolated scale reading in grams during a pour window.
+  int? get pacedTargetGrams {
+    final target = currentTarget;
+    final progress = pourWindowProgress;
+    if (target == null || progress == null) {
+      return null;
+    }
+    final start = previousTargetGrams;
+    return (start + (target - start) * progress).round();
+  }
+
+  void setSessionDose(double grams) {
+    if (!canScale) {
+      return;
+    }
+    final clamped = grams.clamp(1.0, 200.0);
+    activeDoseGrams.value = (clamped * 2).round() / 2.0;
+  }
+
+  void setSessionRatio(double ratio) {
+    if (!canScale) {
+      return;
+    }
+    final clamped = ratio.clamp(1.0, 30.0);
+    activeRatio.value = (clamped * 2).round() / 2.0;
+  }
+
+  void resetSessionScaling() {
+    if (!canScale) {
+      return;
+    }
+    activeDoseGrams.value = recipe.doseGrams;
+    activeRatio.value = recipe.ratio;
+  }
+
+  Future<void> saveScalingToRecipe() async {
+    if (!hasScalingOverride) {
+      return;
+    }
+    recipe.doseGrams = activeDoseGrams.value;
+    recipe.ratio = activeRatio.value;
+    recipe.updatedAt = _now();
+    await _saveRecipe(recipe);
+  }
 
   /// True while the pour window of the current step is still open.
   bool get isPouring {
@@ -91,11 +264,13 @@ class BrewRunController {
   /// What the next step will ask for, e.g. 'pour to 320g' or 'Drawdown'.
   String? get nextStepLabel {
     final next = stepIndex.value + 1;
-    if (next >= recipe.steps.length) {
+    if (next >= effectiveRecipe.steps.length) {
       return null;
     }
-    final target = recipe.targetGramsAt(next);
-    return target == null ? recipe.steps[next].name : 'pour to ${target}g';
+    final target = effectiveRecipe.targetGramsAt(next);
+    return target == null
+        ? effectiveRecipe.steps[next].name
+        : 'pour to ${target}g';
   }
 
   // Gene - Nov, 7, 2026: Preserved original start, pendingAlarms, pause, reset, _tick, and _finish implementations.
@@ -232,6 +407,11 @@ class BrewRunController {
       'stepStartedAtMs': _stepStartedAt?.millisecondsSinceEpoch,
       'isRunning': isRunning.value,
       'isMuted': isMuted.value,
+      // Gene - Dec, 26, 2026: persist per-session voice coaching flag
+      'isVoiceEnabled': isVoiceEnabled.value,
+      // Gene - Dec, 26, 2026: persist session scaling overrides across cold restore
+      'activeDoseGrams': activeDoseGrams.value,
+      'activeRatio': activeRatio.value,
       'lastUpdatedMs': _now().millisecondsSinceEpoch,
     };
     try {
@@ -275,15 +455,38 @@ class BrewRunController {
   // }
   Future<void> rescheduleBackgroundAlarms() => _syncBackgroundAlarms();
 
+  // Gene - Dec, 26, 2026: announce first brew step when starting fresh
+  // void start() {
+  //   if (isFinished.value || isRunning.value) {
+  //     return;
+  //   }
+  //   _stepStartedAt = _now();
+  //   _ticker?.cancel();
+  //   _ticker = Timer.periodic(tickInterval, (_) => _tick());
+  //   unawaited(WakelockPlus.enable());
+  //   isRunning.value = true;
+  //   unawaited(_syncBackgroundAlarms());
+  //   unawaited(_persistSession());
+  // }
   void start() {
     if (isFinished.value || isRunning.value) {
       return;
     }
+    final isFreshStart = stepIndex.value == 0 && elapsedInStepMs.value == 0;
     _stepStartedAt = _now();
     _ticker?.cancel();
     _ticker = Timer.periodic(tickInterval, (_) => _tick());
     unawaited(WakelockPlus.enable());
     isRunning.value = true;
+    if (isFreshStart) {
+      _emitPulse(PulseKind.transition);
+      _scheduleSpeech(
+        VoicePhrases.brewStepStart(
+          stepName: currentStep.name,
+          targetGrams: currentTarget,
+        ),
+      );
+    }
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
   }
@@ -316,26 +519,27 @@ class BrewRunController {
             : elapsedInStepMs.value;
     var offsetMs = currentStep.seconds * 1000 - liveElapsedMs;
 
-    for (var i = stepIndex.value; i < recipe.steps.length; i++) {
+    final scaled = effectiveRecipe;
+    for (var i = stepIndex.value; i < scaled.steps.length; i++) {
       if (i > stepIndex.value) {
-        offsetMs += recipe.steps[i].seconds * 1000;
+        offsetMs += scaled.steps[i].seconds * 1000;
       }
-      final isLast = i == recipe.steps.length - 1;
-      final nextTarget = isLast ? null : recipe.targetGramsAt(i + 1);
+      final isLast = i == scaled.steps.length - 1;
+      final nextTarget = isLast ? null : scaled.targetGramsAt(i + 1);
       alarms.add(
         ScheduledAlarm(
           id: i,
           at: from.add(Duration(milliseconds: offsetMs)),
-          title: recipe.name,
+          title: scaled.name,
           body:
               isLast
                   ? 'Brew complete.'
                   : (nextTarget == null
-                      ? 'Next: ${recipe.steps[i + 1].name}'
+                      ? 'Next: ${scaled.steps[i + 1].name}'
                       : 'Next: pour to ${nextTarget}g'),
-          sound: recipe.alarmSound,
+          sound: scaled.alarmSound,
           isCompletion: isLast,
-          payload: 'brew:${recipe.id}',
+          payload: 'brew:${scaled.id}',
           muted: isMuted.value,
         ),
       );
@@ -345,12 +549,21 @@ class BrewRunController {
 
   void toggleMute() {
     isMuted.value = !isMuted.value;
+    // Gene - Dec, 26, 2026: stop speech right away when muting
+    if (isMuted.value) {
+      _cancelPendingSpeech();
+    }
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
   }
 
   void refreshRecipe(BrewRecipe updated) {
+    final hadOverride = hasScalingOverride;
     recipe = updated;
+    if (canScale && !hadOverride) {
+      activeDoseGrams.value = updated.doseGrams;
+      activeRatio.value = updated.ratio;
+    }
     if (stepIndex.value >= recipe.steps.length) {
       stepIndex.value = recipe.steps.length - 1;
     }
@@ -407,6 +620,8 @@ class BrewRunController {
     _stepStartedAt = null;
     _ticker?.cancel();
     _ticker = null;
+    // Gene - Dec, 26, 2026: cancel active or queued speech on pause
+    _cancelPendingSpeech();
     isRunning.value = false;
     unawaited(WakelockCoordinator.releaseIfIdle());
     unawaited(_scheduler.cancelAll());
@@ -416,9 +631,12 @@ class BrewRunController {
   void reset() {
     _ticker?.cancel();
     _ticker = null;
+    // Gene - Dec, 26, 2026: cancel active or queued speech on reset
+    _cancelPendingSpeech();
     _stepStartedAt = null;
     _carriedMs = 0;
     _pourWindowCuePlayed = false;
+    actualTotalSeconds.value = null;
     stepIndex.value = 0;
     elapsedInStepMs.value = 0;
     isRunning.value = false;
@@ -478,8 +696,13 @@ class BrewRunController {
       final overflowMs = elapsedInStepMs.value - currentStep.seconds * 1000;
 
       if (stepIndex.value == recipe.steps.length - 1) {
-        if (playCue && !isMuted.value) {
-          unawaited(_cuePlayer.playCompletion());
+        if (playCue) {
+          _emitPulse(PulseKind.completion);
+          if (!isMuted.value) {
+            unawaited(_cuePlayer.playCompletion());
+            // Gene - Dec, 26, 2026: announce brew completion after chime
+            _scheduleSpeech(VoicePhrases.brewComplete());
+          }
         }
         _finish();
         return;
@@ -493,8 +716,18 @@ class BrewRunController {
       advancedStep = true;
     }
     if (advancedStep) {
-      if (playCue && !isMuted.value) {
-        unawaited(_cuePlayer.playAlarm(recipe.alarmSound));
+      if (playCue) {
+        _emitPulse(PulseKind.transition);
+        if (!isMuted.value) {
+          unawaited(_cuePlayer.playAlarm(recipe.alarmSound));
+          // Gene - Dec, 26, 2026: announce next pour or wait step after chime
+          _scheduleSpeech(
+            VoicePhrases.brewStepStart(
+              stepName: currentStep.name,
+              targetGrams: currentTarget,
+            ),
+          );
+        }
       }
       if (syncAlarms) {
         unawaited(_syncBackgroundAlarms());
@@ -507,30 +740,59 @@ class BrewRunController {
         !isPouring &&
         !_pourWindowCuePlayed) {
       _pourWindowCuePlayed = true;
-      if (playCue && !isMuted.value) {
-        unawaited(_cuePlayer.playPourWindowEnd());
+      if (playCue) {
+        _emitPulse(PulseKind.countdown);
+        if (!isMuted.value) {
+          unawaited(_cuePlayer.playPourWindowEnd());
+          // Gene - Dec, 26, 2026: announce pour window stop cue
+          _scheduleSpeech(VoicePhrases.brewPourStop());
+        }
       }
     }
   }
 
-  void _finish() {
+  // Gene - Dec, 26, 2026: finish drawdown early on final step and record actual elapsed seconds
+  void finishEarly() {
+    if (!isRunning.value || isFinished.value || !isOnFinalStep) {
+      return;
+    }
+    final startedAt = _stepStartedAt;
+    if (startedAt != null) {
+      final rawElapsed =
+          _carriedMs + _now().difference(startedAt).inMilliseconds;
+      elapsedInStepMs.value = rawElapsed.clamp(0, currentStep.seconds * 1000);
+    }
+    final recordedSeconds = totalElapsed.inSeconds.clamp(1, 86400);
+    _emitPulse(PulseKind.completion);
+    if (!isMuted.value) {
+      unawaited(_cuePlayer.playCompletion());
+      _scheduleSpeech(VoicePhrases.brewComplete());
+    }
+    _finish(actualSecondsOverride: recordedSeconds);
+  }
+
+  void _finish({int? actualSecondsOverride}) {
     _ticker?.cancel();
     _ticker = null;
     _stepStartedAt = null;
-    elapsedInStepMs.value = currentStep.seconds * 1000;
+    if (actualSecondsOverride == null) {
+      elapsedInStepMs.value = currentStep.seconds * 1000;
+    }
+    final plannedSeconds = effectiveRecipe.totalSeconds;
+    actualTotalSeconds.value =
+        actualSecondsOverride ?? (plannedSeconds > 0 ? plannedSeconds : 1);
     isRunning.value = false;
     isFinished.value = true;
     unawaited(WakelockCoordinator.releaseIfIdle());
     unawaited(_scheduler.cancelAll());
-    _logSessionCompletion();
+    _logSessionCompletion(durationSeconds: actualTotalSeconds.value);
     unawaited(DatabaseService().clearActiveBrewSession());
   }
 
-  void _logSessionCompletion() {
-    final totalSeconds = recipe.steps.fold<int>(
-      0,
-      (sum, step) => sum + step.seconds,
-    );
+  void _logSessionCompletion({int? durationSeconds}) {
+    final totalSeconds =
+        durationSeconds ??
+        recipe.steps.fold<int>(0, (sum, step) => sum + step.seconds);
     try {
       // Gene - Dec, 21, 2026: swallow async history errors so uninitialized storage never throws in _finish
       unawaited(
@@ -554,9 +816,21 @@ class BrewRunController {
     required int? stepStartedAtMs,
     required bool wasRunning,
     bool savedIsMuted = false,
+    bool? savedIsVoiceEnabled,
+    double? savedActiveDoseGrams,
+    double? savedActiveRatio,
   }) {
     stepIndex.value = initialStepIndex.clamp(0, recipe.steps.length - 1);
     isMuted.value = savedIsMuted;
+    if (savedIsVoiceEnabled != null) {
+      isVoiceEnabled.value = savedIsVoiceEnabled;
+    }
+    if (savedActiveDoseGrams != null) {
+      activeDoseGrams.value = savedActiveDoseGrams.clamp(1.0, 200.0);
+    }
+    if (savedActiveRatio != null) {
+      activeRatio.value = savedActiveRatio.clamp(1.0, 30.0);
+    }
     _pourWindowCuePlayed = currentStep.isPour && !isPouring;
     if (!wasRunning) {
       _carriedMs = savedCarriedMs;
@@ -588,8 +862,12 @@ class BrewRunController {
   void onClose() {
     _isClosed = true;
     _ticker?.cancel();
+    // Gene - Dec, 26, 2026: stop and dispose voice coach on close
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
     isRunning.value = false;
     unawaited(_cuePlayer.dispose());
+    unawaited(_voiceCoach.dispose());
     unawaited(_scheduler.cancelAll());
     unawaited(WakelockCoordinator.releaseIfIdle());
   }

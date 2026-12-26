@@ -168,6 +168,20 @@ class ActivityTimer extends HiveObject {
 
 @HiveType(typeId: 2)
 class TimerSequence extends HiveObject {
+  // Gene - Dec, 26, 2026: add targetRounds field for finite multi-round routines
+  // TimerSequence({
+  //   String? id,
+  //   required this.name,
+  //   required this.timers,
+  //   this.defaultLoopEnabled = false,
+  //   this.description,
+  //   this.category = 'custom',
+  //   this.preparationSeconds = 5,
+  //   DateTime? createdAt,
+  //   DateTime? updatedAt,
+  // }) : id = id ?? const Uuid().v4(),
+  //      createdAt = createdAt ?? DateTime.now(),
+  //      updatedAt = updatedAt ?? DateTime.now();
   TimerSequence({
     String? id,
     required this.name,
@@ -176,9 +190,11 @@ class TimerSequence extends HiveObject {
     this.description,
     this.category = 'custom',
     this.preparationSeconds = 5,
+    int targetRounds = 1,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : id = id ?? const Uuid().v4(),
+       targetRounds = targetRounds < 1 ? 1 : targetRounds,
        createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now();
 
@@ -204,6 +220,7 @@ class TimerSequence extends HiveObject {
     defaultLoopEnabled: json['defaultLoopEnabled'] as bool? ?? false,
     category: json['category'] as String? ?? 'custom',
     preparationSeconds: (json['preparationSeconds'] as num?)?.toInt() ?? 5,
+    targetRounds: (json['targetRounds'] as num?)?.toInt() ?? 1,
     createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     timers: [
@@ -240,9 +257,20 @@ class TimerSequence extends HiveObject {
   @HiveField(8)
   int preparationSeconds; // 0, 3, 5, 10 seconds lead-in
 
+  // Gene - Dec, 26, 2026: Hive field 9 for finite round count (1 = single pass, 2..99 = finite rounds)
+  @HiveField(9)
+  int targetRounds;
+
   /// Combined length of every step, ignoring loops and the lead-in.
   int get totalDuration =>
       timers.fold(0, (sum, timer) => sum + timer.durationInSeconds);
+
+  int get effectiveRounds => targetRounds < 1 ? 1 : targetRounds;
+
+  bool get hasFiniteRounds => !defaultLoopEnabled && effectiveRounds > 1;
+
+  int get totalDurationWithRounds =>
+      hasFiniteRounds ? totalDuration * effectiveRounds : totalDuration;
 
   TimerSequence copyWith({
     String? name,
@@ -251,6 +279,7 @@ class TimerSequence extends HiveObject {
     String? description,
     String? category,
     int? preparationSeconds,
+    int? targetRounds,
   }) => TimerSequence(
     id: id,
     name: name ?? this.name,
@@ -259,6 +288,7 @@ class TimerSequence extends HiveObject {
     description: description ?? this.description,
     category: category ?? this.category,
     preparationSeconds: preparationSeconds ?? this.preparationSeconds,
+    targetRounds: targetRounds ?? this.targetRounds,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -270,6 +300,7 @@ class TimerSequence extends HiveObject {
     'defaultLoopEnabled': defaultLoopEnabled,
     'category': category,
     'preparationSeconds': preparationSeconds,
+    'targetRounds': effectiveRounds,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
     'timers': [for (final timer in timers) timer.toJson()],

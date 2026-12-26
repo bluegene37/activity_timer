@@ -8,13 +8,19 @@ import android.content.Context
 import android.content.Intent
 import android.app.NotificationManager
 import android.media.AudioAttributes
+// Gene - Dec, 26, 2026: imports for offline Android TextToSpeech and transient audio ducking
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 // Gene - Dec, 8, 2026: import Locale for scheme check
@@ -22,6 +28,14 @@ import java.util.Locale
 import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
+  // Gene - Dec, 26, 2026: hold lazy TextToSpeech engine and transient audio focus handle
+  private var tts: TextToSpeech? = null
+  private var ttsReady = false
+  private var ttsInitializing = false
+  private var pendingSpeechText: String? = null
+  private var pendingSpeechRate: Float = 1.0f
+  private var ttsFocusRequest: AudioFocusRequest? = null
+
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     MethodChannel(
@@ -52,6 +66,20 @@ class MainActivity : FlutterActivity() {
         }
         "openFullScreenIntentSettings" -> {
           result.success(openFullScreenIntentSettings())
+        }
+        // Gene - Dec, 26, 2026: offline voice coaching via Android TextToSpeech
+        "speak" -> {
+          val text = call.argument<String>("text")?.trim()
+          val rate = (call.argument<Number>("rate")?.toDouble()) ?: 0.5
+          if (text.isNullOrEmpty()) {
+            result.success(false)
+          } else {
+            result.success(speakOffline(text, rate))
+          }
+        }
+        "stopSpeech" -> {
+          stopOfflineSpeech()
+          result.success(true)
         }
         else -> result.notImplemented()
       }
@@ -183,5 +211,163 @@ class MainActivity : FlutterActivity() {
     } catch (_: Throwable) {
       false
     }
+  }
+
+  // Gene - Dec, 26, 2026: lazy Android TextToSpeech with alarm audio usage and music ducking
+  private fun speakOffline(text: String, requestedRate: Double): Boolean {
+    val androidRate = when {
+      requestedRate <= 0.44 -> 0.85f
+      requestedRate >= 0.56 -> 1.2f
+      else -> 1.0f
+    }
+    if (ttsReady && tts != null) {
+      dispatchTtsUtterance(text, androidRate)
+      return true
+    }
+    pendingSpeechText = text
+    pendingSpeechRate = androidRate
+    if (ttsInitializing) {
+      return true
+    }
+    ttsInitializing = true
+    return try {
+      tts = TextToSpeech(applicationContext) { status ->
+        ttsInitializing = false
+        if (status == TextToSpeech.SUCCESS) {
+          ttsReady = true
+          configureTtsEngine()
+          val queuedText = pendingSpeechText
+          val queuedRate = pendingSpeechRate
+          pendingSpeechText = null
+          if (!queuedText.isNullOrEmpty()) {
+            dispatchTtsUtterance(queuedText, queuedRate)
+          }
+        } else {
+          ttsReady = false
+          pendingSpeechText = null
+        }
+      }
+      true
+    } catch (_: Throwable) {
+      ttsInitializing = false
+      ttsReady = false
+      pendingSpeechText = null
+      false
+    }
+  }
+
+  private fun configureTtsEngine() {
+    val engine = tts ?: return
+    try {
+      val locale = Locale.getDefault()
+      val availability = engine.isLanguageAvailable(locale)
+      if (availability >= TextToSpeech.LANG_AVAILABLE) {
+        engine.language = locale
+      } else {
+        engine.language = Locale.US
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        val attrs =
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        engine.setAudioAttributes(attrs)
+      }
+      engine.setOnUtteranceProgressListener(
+        object : UtteranceProgressListener() {
+          override fun onStart(utteranceId: String?) {}
+
+          override fun onDone(utteranceId: String?) {
+            abandonTtsAudioFocus()
+          }
+
+          @Deprecated("Deprecated in Java")
+          override fun onError(utteranceId: String?) {
+            abandonTtsAudioFocus()
+          }
+
+          override fun onError(utteranceId: String?, errorCode: Int) {
+            abandonTtsAudioFocus()
+          }
+        },
+      )
+    } catch (_: Throwable) {}
+  }
+
+  private fun dispatchTtsUtterance(text: String, speechRate: Float) {
+    val engine = tts ?: return
+    try {
+      requestTtsAudioFocus()
+      engine.setSpeechRate(speechRate)
+      val params = Bundle().apply {
+        putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+      }
+      engine.speak(
+        text,
+        TextToSpeech.QUEUE_FLUSH,
+        params,
+        "activity_timer_cue_${System.currentTimeMillis()}",
+      )
+    } catch (_: Throwable) {
+      abandonTtsAudioFocus()
+    }
+  }
+
+  private fun stopOfflineSpeech() {
+    pendingSpeechText = null
+    try {
+      tts?.stop()
+    } catch (_: Throwable) {}
+    abandonTtsAudioFocus()
+  }
+
+  @Suppress("DEPRECATION")
+  private fun requestTtsAudioFocus() {
+    try {
+      val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val attrs =
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val request =
+          AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(attrs)
+            .build()
+        ttsFocusRequest = request
+        audioManager.requestAudioFocus(request)
+      } else {
+        audioManager.requestAudioFocus(
+          null,
+          AudioManager.STREAM_ALARM,
+          AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+        )
+      }
+    } catch (_: Throwable) {}
+  }
+
+  @Suppress("DEPRECATION")
+  private fun abandonTtsAudioFocus() {
+    try {
+      val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ttsFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        ttsFocusRequest = null
+      } else {
+        audioManager.abandonAudioFocus(null)
+      }
+    } catch (_: Throwable) {}
+  }
+
+  override fun onDestroy() {
+    stopOfflineSpeech()
+    try {
+      tts?.shutdown()
+    } catch (_: Throwable) {}
+    tts = null
+    ttsReady = false
+    super.onDestroy()
   }
 }

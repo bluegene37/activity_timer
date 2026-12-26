@@ -4,6 +4,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:signals/signals_flutter.dart';
 
+// Gene - Dec, 26, 2026: import brew dial-in journal sheet
+import '../components/brew_dial_in_sheet.dart';
 import '../controllers/brew_controller.dart';
 import '../models/brew_recipe.dart';
 import '../routes/app_pages.dart';
@@ -223,114 +225,140 @@ class BrewListScreen extends StatelessWidget {
                     label: const Text('Brew Library'),
                   ),
                   const SizedBox(height: 20),
-                  for (final recipe in controller.recipes)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      child: InkWell(
-                        onTap:
-                            () => unawaited(
-                              AppPages.push<dynamic>(
-                                Routes.brew,
-                                extra: recipe,
-                              ),
-                            ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                  for (final recipe in controller.recipes) ...[
+                    Builder(
+                      builder: (context) {
+                        final latestLog =
+                            controller.latestLogsByRecipe.value[recipe.id];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          child: InkWell(
+                            onTap:
+                                () => unawaited(
+                                  AppPages.push<dynamic>(
+                                    Routes.brew,
+                                    extra: recipe,
+                                  ),
+                                ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      recipe.name,
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          recipe.name,
+                                          style: TextStyle(
+                                            fontSize: 19,
+                                            color: palette.ink,
+                                          ),
+                                        ),
+                                      ),
+                                      // Gene - Dec, 26, 2026: open recipe dial-in journal history sheet
+                                      IconButton(
+                                        tooltip: 'Brew journal',
+                                        icon: Icon(
+                                          latestLog != null
+                                              ? CupertinoIcons.book_fill
+                                              : CupertinoIcons.book,
+                                          size: 18,
+                                        ),
+                                        color:
+                                            latestLog != null
+                                                ? palette.lead
+                                                : palette.inkSoft,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
+                                        ),
+                                        onPressed:
+                                            () => unawaited(
+                                              showBrewJournalSheet(
+                                                context: context,
+                                                recipe: recipe,
+                                                controller: controller,
+                                              ),
+                                            ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Edit ${recipe.name}',
+                                        icon: const Icon(
+                                          CupertinoIcons.pencil,
+                                          size: 18,
+                                        ),
+                                        color: palette.inkSoft,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
+                                        ),
+                                        onPressed:
+                                            () => unawaited(
+                                              controller.editBrew(recipe),
+                                            ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete ${recipe.name}',
+                                        icon: const Icon(
+                                          CupertinoIcons.trash,
+                                          size: 18,
+                                        ),
+                                        color: palette.inkSoft,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
+                                        ),
+                                        onPressed:
+                                            () => unawaited(
+                                              _confirmDelete(
+                                                controller,
+                                                recipe,
+                                              ),
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '${recipe.method.displayName} · '
+                                    '${recipe.doseGrams.toStringAsFixed(0)}g · '
+                                    '1:${_ratio(recipe.ratio)} · '
+                                    '${recipe.totalWaterGrams}g · '
+                                    '${_duration(recipe.totalSeconds)}',
+                                    style: TextStyle(color: palette.inkSoft),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${recipe.pourCount} pours · '
+                                    'bloom ${recipe.targetGramsAt(0) ?? 0}g '
+                                    '→ ${recipe.totalWaterGrams}g',
+                                    style: TextStyle(
+                                      color: palette.inkSoft,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  if (latestLog != null) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '★ ${latestLog.rating} · '
+                                      '${_duration(latestLog.actualSeconds)} · '
+                                      '${latestLog.tasteDirection.displayName}',
                                       style: TextStyle(
-                                        fontSize: 19,
-                                        color: palette.ink,
+                                        color: palette.lead,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                  ),
-                                  // Gene - Nov, 14, 2026: Add semantic tooltips and explicit 44x44 minimum tap targets on brew action buttons.
-                                  // IconButton(
-                                  //   icon: const Icon(
-                                  //     CupertinoIcons.pencil,
-                                  //     size: 18,
-                                  //   ),
-                                  //   color: palette.inkSoft,
-                                  //   onPressed:
-                                  //       () => unawaited(
-                                  //         controller.editBrew(recipe),
-                                  //       ),
-                                  // ),
-                                  // IconButton(
-                                  //   icon: const Icon(
-                                  //     CupertinoIcons.trash,
-                                  //     size: 18,
-                                  //   ),
-                                  //   color: palette.inkSoft,
-                                  //   onPressed:
-                                  //       () => unawaited(
-                                  //         _confirmDelete(controller, recipe),
-                                  //       ),
-                                  // ),
-                                  IconButton(
-                                    tooltip: 'Edit ${recipe.name}',
-                                    icon: const Icon(
-                                      CupertinoIcons.pencil,
-                                      size: 18,
-                                    ),
-                                    color: palette.inkSoft,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 44,
-                                      minHeight: 44,
-                                    ),
-                                    onPressed:
-                                        () => unawaited(
-                                          controller.editBrew(recipe),
-                                        ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Delete ${recipe.name}',
-                                    icon: const Icon(
-                                      CupertinoIcons.trash,
-                                      size: 18,
-                                    ),
-                                    color: palette.inkSoft,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 44,
-                                      minHeight: 44,
-                                    ),
-                                    onPressed:
-                                        () => unawaited(
-                                          _confirmDelete(controller, recipe),
-                                        ),
-                                  ),
+                                  ],
                                 ],
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                '${recipe.method.displayName} · '
-                                '${recipe.doseGrams.toStringAsFixed(0)}g · '
-                                '1:${_ratio(recipe.ratio)} · '
-                                '${recipe.totalWaterGrams}g · '
-                                '${_duration(recipe.totalSeconds)}',
-                                style: TextStyle(color: palette.inkSoft),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${recipe.pourCount} pours · '
-                                'bloom ${recipe.targetGramsAt(0) ?? 0}g '
-                                '→ ${recipe.totalWaterGrams}g',
-                                style: TextStyle(
-                                  color: palette.inkSoft,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
+                  ],
                 ],
               ),
         ),

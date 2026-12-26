@@ -9,13 +9,14 @@ import 'package:intl/intl.dart';
 import 'package:signals/signals_flutter.dart';
 
 import '../components/glowing_timer_ring.dart';
-// Gene - Dec, 21, 2026: unused after switching mute button to per-session state
-// import '../controllers/app_controller.dart';
+// Gene - Dec, 26, 2026: import VisualPulseOverlay and settings/app controller for pulse cues
+import '../components/visual_pulse_overlay.dart';
+import '../controllers/app_controller.dart';
 import '../controllers/interval_run_controller.dart';
 import '../models/interval_timer.dart';
-// import '../models/settings.dart';
+import '../models/settings.dart';
 import '../services/interval_session_service.dart';
-// import '../services/locator.dart';
+import '../services/locator.dart';
 import '../theme/app_theme.dart';
 
 class IntervalTimerScreen extends StatefulWidget {
@@ -192,6 +193,30 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                 //           ? 'Mute sound'
                 //           : 'Enable sound',
                 // ),
+                // Gene - Dec, 26, 2026: per-session offline voice coaching toggle beside mute
+                IconButton(
+                  icon: Icon(
+                    _c.isVoiceEnabled.value
+                        ? Icons.record_voice_over
+                        : Icons.voice_over_off,
+                    color:
+                        _c.isVoiceEnabled.value
+                            ? AppTheme.readableAccent(
+                              colorScheme.primary,
+                              isDark: theme.brightness == Brightness.dark,
+                            )
+                            : colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  onPressed: () {
+                    unawaited(HapticFeedback.selectionClick());
+                    _c.toggleVoice();
+                  },
+                  tooltip:
+                      _c.isVoiceEnabled.value
+                          ? 'Disable voice coaching'
+                          : 'Enable voice coaching',
+                ),
                 IconButton(
                   icon: Icon(
                     _c.isMuted.value
@@ -230,19 +255,41 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                 const SizedBox(width: 4),
               ],
             ),
-            body:
-                _c.isCompleted.value
-                    ? _buildCompletedView(
-                      textTheme,
-                      colorScheme,
-                      timeFormatShort,
-                    )
-                    : _buildRunningView(
-                      textTheme,
-                      colorScheme,
-                      timeFormat,
-                      timeFormatShort,
-                    ),
+            // Gene - Dec, 26, 2026: wrap interval body in VisualPulseOverlay for transition pulses
+            // body:
+            //     _c.isCompleted.value
+            //         ? _buildCompletedView(
+            //           textTheme,
+            //           colorScheme,
+            //           timeFormatShort,
+            //         )
+            //         : _buildRunningView(
+            //           textTheme,
+            //           colorScheme,
+            //           timeFormat,
+            //           timeFormatShort,
+            //         ),
+            body: VisualPulseOverlay(
+              pulseCue: _c.pulseCue.value,
+              color: colorScheme.primary,
+              enabled:
+                  locator.isRegistered<AppController>()
+                      ? locator<AppController>().visualPulseEnabled.value
+                      : AppSettings().visualPulseEnabled,
+              child:
+                  _c.isCompleted.value
+                      ? _buildCompletedView(
+                        textTheme,
+                        colorScheme,
+                        timeFormatShort,
+                      )
+                      : _buildRunningView(
+                        textTheme,
+                        colorScheme,
+                        timeFormat,
+                        timeFormatShort,
+                      ),
+            ),
           ),
     );
   }

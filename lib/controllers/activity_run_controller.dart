@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../components/visual_pulse_overlay.dart';
 import '../models/activity_timer.dart';
 import '../models/alarm_sound.dart';
 import '../models/interval_phase.dart';
@@ -14,6 +15,8 @@ import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 import '../services/database_service.dart';
 import '../services/ui_messenger.dart';
+// Gene - Dec, 26, 2026: import VoiceCoach for offline spoken coaching cues
+import '../services/voice_coach.dart';
 // Gene - Nov, 22, 2026: Coordinate wakelock release across concurrent sessions.
 import '../services/wakelock_coordinator.dart';
 
@@ -58,11 +61,23 @@ class ActivityRunController {
   // final Future<void> Function(SessionHistory) _logHistory;
   // final Future<void> Function(TimerSequence) _saveSequence;
 
-  // Gene - Nov, 06, 2026: Added sessionSaver and sessionClearer to ActivityRunController to persist active running state across background kills.
+  // Gene - Dec, 26, 2026: inject optional VoiceCoach for offline spoken step and countdown cues
+  // ActivityRunController({
+  //   required this.sequence,
+  //   CuePlayer? cuePlayer,
+  //   AlarmScheduler? scheduler,
+  //   DateTime Function()? clock,
+  //   Future<void> Function(SessionHistory)? historyLogger,
+  //   Future<void> Function(TimerSequence)? sequenceSaver,
+  //   Future<void> Function(Map<String, dynamic>)? sessionSaver,
+  //   Future<void> Function()? sessionClearer,
+  //   this.tickInterval = const Duration(milliseconds: 100),
+  // }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
   ActivityRunController({
     required this.sequence,
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
+    VoiceCoach? voiceCoach,
     DateTime Function()? clock,
     Future<void> Function(SessionHistory)? historyLogger,
     Future<void> Function(TimerSequence)? sequenceSaver,
@@ -70,6 +85,7 @@ class ActivityRunController {
     Future<void> Function()? sessionClearer,
     this.tickInterval = const Duration(milliseconds: 100),
   }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
+       _voiceCoach = voiceCoach ?? PlatformVoiceCoach(),
        _scheduler =
            scheduler ??
            LocalNotificationAlarmScheduler(
@@ -94,6 +110,8 @@ class ActivityRunController {
 
   final CuePlayer _cuePlayer;
   final AlarmScheduler _scheduler;
+  // Gene - Dec, 26, 2026: offline voice coach collaborator
+  final VoiceCoach _voiceCoach;
   final DateTime Function() _now;
   final Future<void> Function(SessionHistory) _logHistory;
   final Future<void> Function(TimerSequence) _saveSequence;
@@ -119,22 +137,66 @@ class ActivityRunController {
   final isCompleted = signal(false);
   final loopEnabled = signal(false);
   final loopCount = signal(0);
+  // Gene - Dec, 26, 2026: track finite routine round target (1 = single pass, 2..99 = finite rounds)
+  final targetRounds = signal(1);
   // Gene - Dec, 21, 2026: per-session mute toggle and close guard for async permission checks
   final isMuted = signal(false);
+  // Gene - Dec, 26, 2026: per-session voice toggle and screen-edge pulse cue signal
+  final isVoiceEnabled = signal<bool>(AppSettings().voiceCoachingEnabled);
+  final pulseCue = signal<PulseCue?>(null);
 
   /// Milliseconds left in the current step. Driven by the ticker so the
   /// screen can observe it without rebuilding on anything else.
   final remainingMs = signal(0);
 
   Timer? _ticker;
+  Timer? _speechDelayTimer;
   DateTime? _deadline;
   int _prepDurationMs = 0;
   // Gene - Nov, 16, 2026: Track expanded duration of the active step when extended or snoozed so progress never clamps to 0.0.
   int _activeStepDurationMs = 0;
   int _lastHapticSecond = -1;
+  int _pulseSeq = 0;
   // Gene - Nov, 8, 2026: Track whether the 50% halfway cue has fired for the current step.
   bool _halfwayCuePlayed = false;
   bool _isClosed = false;
+
+  void _emitPulse(PulseKind kind) {
+    pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
+  }
+
+  void _cancelPendingSpeech() {
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
+    unawaited(_voiceCoach.stop());
+  }
+
+  void _scheduleSpeech(String text, {bool afterChime = true}) {
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
+    if (_isClosed || isMuted.value || !isVoiceEnabled.value) {
+      return;
+    }
+    if (!afterChime) {
+      unawaited(_voiceCoach.speak(text));
+      return;
+    }
+    _speechDelayTimer = Timer(const Duration(milliseconds: 280), () {
+      _speechDelayTimer = null;
+      if (_isClosed || isMuted.value || !isVoiceEnabled.value) {
+        return;
+      }
+      unawaited(_voiceCoach.speak(text));
+    });
+  }
+
+  void toggleVoice() {
+    isVoiceEnabled.value = !isVoiceEnabled.value;
+    if (!isVoiceEnabled.value) {
+      _cancelPendingSpeech();
+    }
+    unawaited(_persistSession());
+  }
 
   int get _cycleMs =>
       timers.fold<int>(0, (sum, t) => sum + t.durationInSeconds * 1000);
@@ -162,6 +224,12 @@ class ActivityRunController {
     return remainingMs.value;
   }
 
+  bool get isFiniteRounds => !loopEnabled.value && targetRounds.value > 1;
+
+  bool get _hasMoreRounds =>
+      loopEnabled.value ||
+      (isFiniteRounds && loopCount.value + 1 < targetRounds.value);
+
   ActivityTimer? get nextTimer {
     if (isPreparing.value) {
       return timers.first;
@@ -169,7 +237,7 @@ class ActivityRunController {
     if (currentIndex.value < timers.length - 1) {
       return timers[currentIndex.value + 1];
     }
-    return loopEnabled.value ? timers.first : null;
+    return _hasMoreRounds ? timers.first : null;
   }
 
   // Gene - Nov, 16, 2026: Reset _activeStepDurationMs on initialization.
@@ -188,6 +256,8 @@ class ActivityRunController {
   // }
   void onInit() {
     loopEnabled.value = sequence.defaultLoopEnabled;
+    // Gene - Dec, 26, 2026: load finite targetRounds from sequence
+    targetRounds.value = sequence.effectiveRounds;
     _activeStepDurationMs = 0;
 
     if (sequence.preparationSeconds > 0) {
@@ -267,9 +337,13 @@ class ActivityRunController {
       'isRunning': isRunning.value,
       'loopEnabled': loopEnabled.value,
       'loopCount': loopCount.value,
+      // Gene - Dec, 26, 2026: persist finite targetRounds in active session snapshot
+      'targetRounds': targetRounds.value,
       'activeStepDurationMs': _activeStepDurationMs,
       'prepDurationMs': _prepDurationMs,
       'isMuted': isMuted.value,
+      // Gene - Dec, 26, 2026: persist per-session voice coaching flag
+      'isVoiceEnabled': isVoiceEnabled.value,
       'lastUpdatedMs': _now().millisecondsSinceEpoch,
     };
     try {
@@ -341,34 +415,63 @@ class ActivityRunController {
   //   }
   // }
 
-  // Gene - Nov, 06, 2026: Added _persistSession() call on start, pause, and addSeconds to maintain snapshot in Hive.
-  void start() {
+  // Gene - Dec, 26, 2026: announce initial step when starting fresh without prep and emit transition pulse
+  // void start() {
+  //   if (isCompleted.value) {
+  //     return;
+  //   }
+  //   _deadline = _now().add(Duration(milliseconds: remainingMs.value));
+  //   _ticker?.cancel();
+  //   _ticker = Timer.periodic(tickInterval, (_) => _tick());
+  //   unawaited(WakelockPlus.enable());
+  //   isRunning.value = true;
+  //   unawaited(_syncBackgroundAlarms());
+  //   unawaited(_persistSession());
+  // }
+  void start({bool announce = true}) {
     if (isCompleted.value) {
       return;
     }
+    final isFreshStepZero =
+        announce &&
+        !isRunning.value &&
+        !isPreparing.value &&
+        currentIndex.value == 0 &&
+        loopCount.value == 0 &&
+        remainingMs.value == currentDurationMs;
     _deadline = _now().add(Duration(milliseconds: remainingMs.value));
     _ticker?.cancel();
     _ticker = Timer.periodic(tickInterval, (_) => _tick());
     unawaited(WakelockPlus.enable());
     isRunning.value = true;
+    if (isFreshStepZero) {
+      _emitPulse(PulseKind.transition);
+      _scheduleSpeech(
+        VoicePhrases.activityStepStart(
+          stepName: currentTimer.name,
+          durationSeconds: currentTimer.durationInSeconds,
+        ),
+      );
+    }
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
   }
 
-  // Gene - Nov, 22, 2026: Use WakelockCoordinator.releaseIfIdle() on pause so concurrent sessions keep screen awake.
+  // Gene - Dec, 26, 2026: cancel any queued or active speech on pause
   // void pause() {
   //   remainingMs.value = math.max(0, remainingMsNow);
   //   _ticker?.cancel();
   //   _ticker = null;
-  //   unawaited(WakelockPlus.disable());
-  //   unawaited(_scheduler.cancelAll());
   //   isRunning.value = false;
+  //   unawaited(WakelockCoordinator.releaseIfIdle());
+  //   unawaited(_scheduler.cancelAll());
   //   unawaited(_persistSession());
   // }
   void pause() {
     remainingMs.value = math.max(0, remainingMsNow);
     _ticker?.cancel();
     _ticker = null;
+    _cancelPendingSpeech();
     isRunning.value = false;
     unawaited(WakelockCoordinator.releaseIfIdle());
     unawaited(_scheduler.cancelAll());
@@ -487,7 +590,7 @@ class ActivityRunController {
         // also covers a catch-up that crosses several boundaries at once.
         final endsSession =
             currentIndex.value == timers.length - 1 &&
-            !(loopEnabled.value && _cycleMs > 0);
+            !(_hasMoreRounds && _cycleMs > 0);
         if (!endsSession && playCue && !isMuted.value) {
           unawaited(
             _cuePlayer.playAlarm(
@@ -509,17 +612,30 @@ class ActivityRunController {
       _halfwayCuePlayed = true;
       if (playCue && !isMuted.value && AppSettings().halfwayWarningEnabled) {
         unawaited(_cuePlayer.playHalfwayWarning());
+        // Gene - Dec, 26, 2026: speak Halfway after the midpoint chime when voice coaching is on
+        _scheduleSpeech('Halfway');
       }
     }
 
     final secondsLeft = (remaining / 1000).ceil();
     if (secondsLeft <= 3 && secondsLeft != _lastHapticSecond) {
       _lastHapticSecond = secondsLeft;
+      if (playCue) {
+        _emitPulse(PulseKind.countdown);
+      }
       if (AppSettings().vibrationEnabled) {
         unawaited(HapticFeedback.selectionClick());
       }
+      // Gene - Dec, 26, 2026: speak 3-2-1 instead of beeps when voice coaching is enabled
+      // if (playCue && !isMuted.value && AppSettings().countdownBeepsEnabled) {
+      //   unawaited(_cuePlayer.playCountdownTick());
+      // }
       if (playCue && !isMuted.value && AppSettings().countdownBeepsEnabled) {
-        unawaited(_cuePlayer.playCountdownTick());
+        if (isVoiceEnabled.value) {
+          _scheduleSpeech('$secondsLeft', afterChime: false);
+        } else {
+          unawaited(_cuePlayer.playCountdownTick());
+        }
       }
     }
   }
@@ -653,6 +769,16 @@ class ActivityRunController {
       advance(overshootMs: overshootMs - d0, playCue: playCue);
       return;
     }
+    // Gene - Dec, 26, 2026: announce step 0 and pulse when prep ends
+    if (playCue) {
+      _emitPulse(PulseKind.transition);
+      _scheduleSpeech(
+        VoicePhrases.activityStepStart(
+          stepName: currentTimer.name,
+          durationSeconds: currentTimer.durationInSeconds,
+        ),
+      );
+    }
     _deadline = _now().add(Duration(milliseconds: remainingMs.value));
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
@@ -749,7 +875,8 @@ class ActivityRunController {
     var loops = loopCount.value;
     _activeStepDurationMs = 0;
 
-    // Gene - Dec, 21, 2026: compute loop length from live timers list instead of stale sequence.totalDuration
+    final prevLoops = loopCount.value;
+    // Gene - Dec, 26, 2026: support finite round rollover and overshoot clamping alongside infinite loop
     final cycleMs = _cycleMs;
     while (true) {
       if (index < timers.length - 1) {
@@ -759,6 +886,21 @@ class ActivityRunController {
         loops++;
         if (carry >= cycleMs) {
           loops += carry ~/ cycleMs;
+          carry %= cycleMs;
+        }
+      } else if (isFiniteRounds &&
+          loops + 1 < targetRounds.value &&
+          cycleMs > 0) {
+        index = 0;
+        loops++;
+        if (carry >= cycleMs) {
+          final extraRounds = carry ~/ cycleMs;
+          if (loops + extraRounds >= targetRounds.value) {
+            loopCount.value = targetRounds.value - 1;
+            _complete(playCue: playCue);
+            return;
+          }
+          loops += extraRounds;
           carry %= cycleMs;
         }
       } else {
@@ -779,6 +921,19 @@ class ActivityRunController {
     _lastHapticSecond = -1;
     // Gene - Nov, 8, 2026: Reset halfway cue flag when advancing to a new step.
     _halfwayCuePlayed = remainingMs.value <= currentDurationMs ~/ 2;
+    // Gene - Dec, 26, 2026: announce the next step (and round rollover) with a visual pulse
+    if (playCue) {
+      _emitPulse(PulseKind.transition);
+      _scheduleSpeech(
+        VoicePhrases.activityStepStart(
+          stepName: currentTimer.name,
+          durationSeconds: currentTimer.durationInSeconds,
+          roundNumber: loops > prevLoops ? loops + 1 : null,
+          totalRounds:
+              (loops > prevLoops && isFiniteRounds) ? targetRounds.value : null,
+        ),
+      );
+    }
     _deadline = _now().add(Duration(milliseconds: remainingMs.value));
     if (syncAlarms) {
       unawaited(_syncBackgroundAlarms());
@@ -863,6 +1018,8 @@ class ActivityRunController {
   //   }
   // }
   void skipToNext() {
+    // Gene - Dec, 26, 2026: stop stale speech before skipping
+    _cancelPendingSpeech();
     if (isPreparing.value) {
       if (!isRunning.value) {
         isPreparing.value = false;
@@ -879,7 +1036,9 @@ class ActivityRunController {
       _finishPreparation();
       return;
     }
-    if (currentIndex.value < timers.length - 1 || loopEnabled.value) {
+    if (currentIndex.value < timers.length - 1 ||
+        loopEnabled.value ||
+        isFiniteRounds) {
       final wasRunning = isRunning.value;
       _ticker?.cancel();
       _ticker = null;
@@ -901,6 +1060,8 @@ class ActivityRunController {
     if (isPreparing.value || currentIndex.value == 0) {
       return;
     }
+    // Gene - Dec, 26, 2026: stop stale speech before stepping backward
+    _cancelPendingSpeech();
     final wasRunning = isRunning.value;
     _ticker?.cancel();
     _ticker = null;
@@ -977,8 +1138,13 @@ class ActivityRunController {
   void _complete({bool playCue = true}) {
     _ticker?.cancel();
     _ticker = null;
-    if (playCue && !isMuted.value) {
-      unawaited(_cuePlayer.playCompletion());
+    if (playCue) {
+      _emitPulse(PulseKind.completion);
+      if (!isMuted.value) {
+        unawaited(_cuePlayer.playCompletion());
+        // Gene - Dec, 26, 2026: announce routine completion after the completion chime
+        _scheduleSpeech(VoicePhrases.activityComplete(sequence.name));
+      }
     }
     isRunning.value = false;
     isCompleted.value = true;
@@ -1025,6 +1191,8 @@ class ActivityRunController {
   void reset() {
     _ticker?.cancel();
     _ticker = null;
+    // Gene - Dec, 26, 2026: stop queued or active speech on reset
+    _cancelPendingSpeech();
     isRunning.value = false;
     isCompleted.value = false;
     unawaited(WakelockCoordinator.releaseIfIdle());
@@ -1064,6 +1232,10 @@ class ActivityRunController {
 
   void toggleMute() {
     isMuted.value = !isMuted.value;
+    // Gene - Dec, 26, 2026: stop speech immediately when muting
+    if (isMuted.value) {
+      _cancelPendingSpeech();
+    }
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
   }
@@ -1152,6 +1324,8 @@ class ActivityRunController {
       }
     }
     loopEnabled.value = source.defaultLoopEnabled;
+    sequence.targetRounds = source.effectiveRounds;
+    targetRounds.value = source.effectiveRounds;
     unawaited(_syncBackgroundAlarms());
     unawaited(_persistSession());
   }
@@ -1403,6 +1577,7 @@ class ActivityRunController {
   //   const maxPending = LocalNotificationAlarmScheduler.maxPendingPerSession;
   //   ...
   // }
+  // Gene - Dec, 26, 2026: schedule upcoming alarms across finite rounds with completion reserved in the final slot
   List<ScheduledAlarm> pendingAlarms() {
     final alarms = <ScheduledAlarm>[];
     var offsetMs = remainingMsNow;
@@ -1411,6 +1586,76 @@ class ActivityRunController {
     }
     final from = _now();
     const maxPending = LocalNotificationAlarmScheduler.maxPendingPerSession;
+
+    if (isFiniteRounds) {
+      final totalRounds = targetRounds.value;
+      final remainingRounds = math.max(1, totalRounds - loopCount.value);
+      final firstPassSteps =
+          isPreparing.value
+              ? timers.length
+              : (timers.length - currentIndex.value);
+      final totalBoundaries =
+          (isPreparing.value ? 1 : 0) +
+          firstPassSteps +
+          ((remainingRounds - 1) * timers.length);
+      final needsFinalSlot = totalBoundaries > maxPending;
+      final regularCap = needsFinalSlot ? maxPending - 1 : maxPending;
+
+      if (isPreparing.value) {
+        alarms.add(
+          ScheduledAlarm(
+            id: 0,
+            at: from.add(Duration(milliseconds: offsetMs)),
+            title: sequence.name,
+            body: 'Get ready — starting ${timers.first.name}.',
+            sound: _soundFor(0),
+            payload: 'activity:${sequence.id}',
+            muted: isMuted.value,
+          ),
+        );
+      }
+
+      for (var roundOffset = 0; roundOffset < remainingRounds; roundOffset++) {
+        final roundNumber = loopCount.value + roundOffset + 1;
+        final isFinalRound = roundNumber >= totalRounds;
+        final startStep =
+            (roundOffset == 0 && !isPreparing.value) ? currentIndex.value : 0;
+        for (var i = startStep; i < timers.length; i++) {
+          final isFirstLiveStep =
+              roundOffset == 0 && !isPreparing.value && i == currentIndex.value;
+          if (!isFirstLiveStep) {
+            offsetMs += timers[i].durationInSeconds * 1000;
+          }
+          final isFinalStepOfRoutine = isFinalRound && i == timers.length - 1;
+          final String body;
+          if (isFinalStepOfRoutine) {
+            body = 'Routine complete.';
+          } else if (i < timers.length - 1) {
+            body = 'Next: ${timers[i + 1].name}';
+          } else {
+            body =
+                'Next: Round ${roundNumber + 1} of $totalRounds — ${timers.first.name}';
+          }
+
+          if (alarms.length < regularCap ||
+              (needsFinalSlot && isFinalStepOfRoutine)) {
+            alarms.add(
+              ScheduledAlarm(
+                id: _alarmIdForStep(i, loopOffset: roundOffset),
+                at: from.add(Duration(milliseconds: offsetMs)),
+                title: sequence.name,
+                body: body,
+                sound: _soundFor(i),
+                isCompletion: isFinalStepOfRoutine,
+                payload: 'activity:${sequence.id}',
+                muted: isMuted.value,
+              ),
+            );
+          }
+        }
+      }
+      return alarms;
+    }
 
     if (isPreparing.value) {
       final totalBoundaries = 1 + timers.length;
@@ -1595,8 +1840,12 @@ class ActivityRunController {
   void onClose() {
     _isClosed = true;
     _ticker?.cancel();
+    // Gene - Dec, 26, 2026: stop and dispose voice coach on close
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
     isRunning.value = false;
     unawaited(_cuePlayer.dispose());
+    unawaited(_voiceCoach.dispose());
     unawaited(_scheduler.cancelAll());
     unawaited(WakelockCoordinator.releaseIfIdle());
   }
@@ -1612,10 +1861,19 @@ class ActivityRunController {
     int? savedActiveStepDurationMs,
     int? savedPrepDurationMs,
     bool savedIsMuted = false,
+    bool? savedIsVoiceEnabled,
+    int? savedTargetRounds,
   }) {
     loopEnabled.value = savedLoopEnabled;
     loopCount.value = savedLoopCount;
+    targetRounds.value = (savedTargetRounds ?? sequence.effectiveRounds).clamp(
+      1,
+      99,
+    );
     isMuted.value = savedIsMuted;
+    if (savedIsVoiceEnabled != null) {
+      isVoiceEnabled.value = savedIsVoiceEnabled;
+    }
     _prepDurationMs = math.max(
       sequence.preparationSeconds * 1000,
       savedPrepDurationMs ?? 0,
@@ -1661,7 +1919,7 @@ class ActivityRunController {
       }
       _halfwayCuePlayed =
           !wasPreparing && remainingMs.value <= currentDurationMs ~/ 2;
-      start();
+      start(announce: false);
       return;
     }
 
@@ -1675,7 +1933,7 @@ class ActivityRunController {
       if (overshootMs < d0) {
         remainingMs.value = d0 - overshootMs;
         _halfwayCuePlayed = remainingMs.value <= currentDurationMs ~/ 2;
-        start();
+        start(announce: false);
         return;
       }
       // Gene - Dec, 25, 2026: skip redundant alarm sync and save here because start() runs right below
@@ -1699,7 +1957,7 @@ class ActivityRunController {
 
     if (!isCompleted.value) {
       _halfwayCuePlayed = remainingMs.value <= currentDurationMs ~/ 2;
-      start();
+      start(announce: false);
     }
   }
 }

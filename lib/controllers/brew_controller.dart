@@ -1,5 +1,7 @@
 import 'package:signals/signals_flutter.dart';
 
+// Gene - Dec, 26, 2026: import BrewLogEntry for recipe dial-in summaries
+import '../models/brew_log_entry.dart';
 import '../models/brew_recipe.dart';
 import '../routes/app_pages.dart';
 import '../routes/app_routes.dart';
@@ -13,6 +15,8 @@ class BrewController {
 
   final recipes = listSignal<BrewRecipe>([]);
   final isLoading = signal(true);
+  // Gene - Dec, 26, 2026: reactive map of most recent dial-in log per recipe id
+  final latestLogsByRecipe = signal<Map<String, BrewLogEntry>>({});
 
   /// The recipe a brand-new brew starts from: one bloom, one pour, a drawdown.
   static BrewRecipe starterRecipe() => BrewRecipe(
@@ -47,6 +51,7 @@ class BrewController {
       final stored = await _databaseService.getAllBrewRecipes();
       stored.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       recipes.value = List.of(stored);
+      await refreshLatestLogs();
     } catch (e) {
       UiMessenger().showMessage('Failed to load brews: $e', title: 'Error');
     } finally {
@@ -94,6 +99,10 @@ class BrewController {
       }
       await _databaseService.deleteBrewRecipe(id);
       recipes.removeWhere((recipe) => recipe.id == id);
+      final updatedLogs = Map<String, BrewLogEntry>.from(
+        latestLogsByRecipe.value,
+      )..remove(id);
+      latestLogsByRecipe.value = updatedLogs;
     } catch (e) {
       UiMessenger().showMessage('Failed to delete brew: $e', title: 'Error');
     }
@@ -110,5 +119,39 @@ class BrewController {
     } catch (e) {
       UiMessenger().showMessage('Failed to add brew: $e', title: 'Error');
     }
+  }
+
+  // Gene - Dec, 26, 2026: dial-in journal helpers for BrewListScreen and BrewRunScreen
+  Future<void> refreshLatestLogs() async {
+    try {
+      final allLogs = await _databaseService.getAllBrewLogs();
+      final latest = <String, BrewLogEntry>{};
+      for (final log in allLogs) {
+        latest.putIfAbsent(log.recipeId, () => log);
+      }
+      latestLogsByRecipe.value = latest;
+    } catch (_) {}
+  }
+
+  Future<List<BrewLogEntry>> getLogsForRecipe(String recipeId) =>
+      _databaseService.getBrewLogsForRecipe(recipeId);
+
+  Future<void> saveBrewLog(BrewLogEntry entry) async {
+    await _databaseService.saveBrewLog(entry);
+    final updated = Map<String, BrewLogEntry>.from(latestLogsByRecipe.value);
+    updated[entry.recipeId] = entry;
+    latestLogsByRecipe.value = updated;
+  }
+
+  Future<void> deleteBrewLog(String id, String recipeId) async {
+    await _databaseService.deleteBrewLog(id);
+    final remaining = await _databaseService.getBrewLogsForRecipe(recipeId);
+    final updated = Map<String, BrewLogEntry>.from(latestLogsByRecipe.value);
+    if (remaining.isEmpty) {
+      updated.remove(recipeId);
+    } else {
+      updated[recipeId] = remaining.first;
+    }
+    latestLogsByRecipe.value = updated;
   }
 }

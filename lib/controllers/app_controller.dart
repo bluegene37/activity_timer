@@ -26,6 +26,10 @@ class AppController {
   // Gene - Nov, 8, 2026: Added reactive signals for 3-2-1 countdown beeps and 50% halfway warning cue.
   final countdownBeepsEnabled = signal(true);
   final halfwayWarningEnabled = signal(false);
+  // Gene - Dec, 26, 2026: reactive signals for voice coaching, speech rate, and visual pulse cues
+  final voiceCoachingEnabled = signal(false);
+  final voiceSpeechRate = signal(0.5);
+  final visualPulseEnabled = signal(false);
 
   void onInit() {
     _loadSettings();
@@ -43,6 +47,10 @@ class AppController {
     themeStyle.value = _settings.themeStyle;
     countdownBeepsEnabled.value = _settings.countdownBeepsEnabled;
     halfwayWarningEnabled.value = _settings.halfwayWarningEnabled;
+    // Gene - Dec, 26, 2026: sync voice coaching, speech rate, and visual pulse signals from Hive
+    voiceCoachingEnabled.value = _settings.voiceCoachingEnabled;
+    voiceSpeechRate.value = _settings.voiceSpeechRate;
+    visualPulseEnabled.value = _settings.visualPulseEnabled;
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -129,5 +137,22 @@ class AppController {
   Future<void> setHalfwayWarningEnabled(bool enabled) async {
     halfwayWarningEnabled.value = enabled;
     await _settings.setHalfwayWarningEnabled(enabled);
+  }
+
+  // Gene - Dec, 26, 2026: setters for voice coaching, speech rate, and visual pulse cues
+  Future<void> setVoiceCoachingEnabled(bool enabled) async {
+    voiceCoachingEnabled.value = enabled;
+    await _settings.setVoiceCoachingEnabled(enabled);
+  }
+
+  Future<void> setVoiceSpeechRate(double rate) async {
+    final clamped = rate.clamp(0.25, 0.75);
+    voiceSpeechRate.value = clamped;
+    await _settings.setVoiceSpeechRate(clamped);
+  }
+
+  Future<void> setVisualPulseEnabled(bool enabled) async {
+    visualPulseEnabled.value = enabled;
+    await _settings.setVisualPulseEnabled(enabled);
   }
 }

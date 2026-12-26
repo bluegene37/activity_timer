@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:hive_ce/hive.dart';
 
 import '../models/activity_timer.dart';
+// Gene - Dec, 26, 2026: import BrewLogEntry for per-recipe dial-in history box
+import '../models/brew_log_entry.dart';
 import '../models/brew_recipe.dart';
 import '../models/interval_phase.dart';
 import '../models/interval_timer.dart';
@@ -45,6 +47,8 @@ class DatabaseService {
   static const String _historyBoxName = 'session_history';
   static const String _brewRecipesBoxName = 'brew_recipes';
   static const String _activeSessionsBoxName = 'active_sessions';
+  // Gene - Dec, 26, 2026: dedicated Hive box for per-recipe brew dial-in logs
+  static const String _brewLogsBoxName = 'brew_logs';
 
   // `Hive.openBox` returns the already-open box on subsequent calls, so these
   // double as cheap accessors once `init()` has run.
@@ -56,6 +60,8 @@ class DatabaseService {
       Hive.openBox<SessionHistory>(_historyBoxName);
   Future<Box<BrewRecipe>> get _brewRecipes =>
       Hive.openBox<BrewRecipe>(_brewRecipesBoxName);
+  Future<Box<BrewLogEntry>> get _brewLogs =>
+      Hive.openBox<BrewLogEntry>(_brewLogsBoxName);
   // Gene - Nov, 06, 2026: Preserved initial session box accessor and methods.
   // Future<Box<dynamic>> get _activeSessions =>
   //     Hive.openBox<dynamic>(_activeSessionsBoxName);
@@ -104,6 +110,7 @@ class DatabaseService {
       _intervalTimers,
       _history,
       _brewRecipes,
+      _brewLogs,
       _activeSessionsBox,
     ).wait;
 
@@ -345,8 +352,53 @@ class DatabaseService {
     await (await _brewRecipes).put(recipe.id, recipe);
   }
 
-  Future<void> deleteBrewRecipe(String id) async =>
-      (await _brewRecipes).delete(id);
+  // Gene - Dec, 26, 2026: cascade delete dial-in logs when deleting a brew recipe
+  // Future<void> deleteBrewRecipe(String id) async =>
+  //     (await _brewRecipes).delete(id);
+  Future<void> deleteBrewRecipe(String id) async {
+    await (await _brewRecipes).delete(id);
+    await deleteBrewLogsForRecipe(id);
+  }
+
+  // BREW DIAL-IN JOURNAL METHODS
+
+  Future<void> saveBrewLog(BrewLogEntry entry) async =>
+      (await _brewLogs).put(entry.id, entry);
+
+  Future<List<BrewLogEntry>> getBrewLogsForRecipe(String recipeId) async {
+    final entries =
+        (await _brewLogs).values
+            .where((entry) => entry.recipeId == recipeId)
+            .toList();
+    entries.sort((a, b) => b.brewedAt.compareTo(a.brewedAt));
+    return entries;
+  }
+
+  Future<BrewLogEntry?> getLatestBrewLogForRecipe(String recipeId) async {
+    final entries = await getBrewLogsForRecipe(recipeId);
+    return entries.isEmpty ? null : entries.first;
+  }
+
+  Future<List<BrewLogEntry>> getAllBrewLogs() async {
+    final entries = (await _brewLogs).values.toList();
+    entries.sort((a, b) => b.brewedAt.compareTo(a.brewedAt));
+    return entries;
+  }
+
+  Future<void> deleteBrewLog(String id) async => (await _brewLogs).delete(id);
+
+  Future<void> deleteBrewLogsForRecipe(String recipeId) async {
+    final box = await _brewLogs;
+    final keysToRemove = <dynamic>[];
+    for (final entry in box.values) {
+      if (entry.recipeId == recipeId) {
+        keysToRemove.add(entry.id);
+      }
+    }
+    if (keysToRemove.isNotEmpty) {
+      await box.deleteAll(keysToRemove);
+    }
+  }
 
   // SESSION HISTORY METHODS
 

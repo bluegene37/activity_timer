@@ -21,6 +21,17 @@ class AppSettingsData extends HiveObject {
   //   this.defaultAlarmSound = 'beep',
   //   this.themeStyle = 'coffee',
   // });
+  // Gene - Dec, 26, 2026: add offline voice coaching, speech rate, and visual pulse fields
+  // AppSettingsData({
+  //   this.themeMode = 'light',
+  //   this.soundEnabled = true,
+  //   this.vibrationEnabled = true,
+  //   this.themeColor = AppSettings.defaultThemeColorValue,
+  //   this.defaultAlarmSound = 'beep',
+  //   this.themeStyle = 'coffee',
+  //   this.countdownBeepsEnabled = true,
+  //   this.halfwayWarningEnabled = false,
+  // });
   AppSettingsData({
     this.themeMode = 'light',
     this.soundEnabled = true,
@@ -30,6 +41,9 @@ class AppSettingsData extends HiveObject {
     this.themeStyle = 'coffee',
     this.countdownBeepsEnabled = true,
     this.halfwayWarningEnabled = false,
+    this.voiceCoachingEnabled = false,
+    this.voiceSpeechRate = 0.5,
+    this.visualPulseEnabled = false,
   });
 
   @HiveField(0)
@@ -55,6 +69,16 @@ class AppSettingsData extends HiveObject {
 
   @HiveField(7)
   bool halfwayWarningEnabled;
+
+  // Gene - Dec, 26, 2026: Hive fields 8..10 for voice coaching, speech rate, and visual pulse cues
+  @HiveField(8)
+  bool voiceCoachingEnabled;
+
+  @HiveField(9)
+  double voiceSpeechRate;
+
+  @HiveField(10)
+  bool visualPulseEnabled;
 }
 
 /// Which visual language the whole app wears.
@@ -98,6 +122,10 @@ class AppSettings {
   // Gene - Nov, 8, 2026: Cached countdownBeepsEnabled and halfwayWarningEnabled flags on AppSettings.
   bool _countdownBeepsEnabled = true;
   bool _halfwayWarningEnabled = false;
+  // Gene - Dec, 26, 2026: cache voice coaching, speech rate, and visual pulse settings
+  bool _voiceCoachingEnabled = false;
+  double _voiceSpeechRate = 0.5;
+  bool _visualPulseEnabled = false;
 
   ThemeMode get themeMode => _themeMode;
   bool get soundEnabled => _soundEnabled;
@@ -107,6 +135,9 @@ class AppSettings {
   AppThemeStyle get themeStyle => _themeStyle;
   bool get countdownBeepsEnabled => _countdownBeepsEnabled;
   bool get halfwayWarningEnabled => _halfwayWarningEnabled;
+  bool get voiceCoachingEnabled => _voiceCoachingEnabled;
+  double get voiceSpeechRate => _voiceSpeechRate;
+  bool get visualPulseEnabled => _visualPulseEnabled;
 
   /// [ThemeMode] values round-trip through their [Enum.name], so persisted
   /// strings ('light' / 'dark' / 'system') need no manual mapping table.
@@ -134,6 +165,10 @@ class AppSettings {
     // Gene - Nov, 8, 2026: Load countdownBeepsEnabled and halfwayWarningEnabled from persisted AppSettingsData.
     _countdownBeepsEnabled = settings.countdownBeepsEnabled;
     _halfwayWarningEnabled = settings.halfwayWarningEnabled;
+    // Gene - Dec, 26, 2026: load voice coaching, speech rate, and visual pulse settings
+    _voiceCoachingEnabled = settings.voiceCoachingEnabled;
+    _voiceSpeechRate = settings.voiceSpeechRate.clamp(0.25, 0.75);
+    _visualPulseEnabled = settings.visualPulseEnabled;
   }
 
   // Gene - Nov, 23, 2026: Skip Hive disk writes in FakeAsync widget tests (mirroring DatabaseService) so Settings toggles never deadlock on RandomAccessFile locks.
@@ -211,5 +246,22 @@ class AppSettings {
   Future<void> setHalfwayWarningEnabled(bool enabled) async {
     _halfwayWarningEnabled = enabled;
     await _update((settings) => settings.halfwayWarningEnabled = enabled);
+  }
+
+  // Gene - Dec, 26, 2026: persist voice coaching, speech rate, and visual pulse flags
+  Future<void> setVoiceCoachingEnabled(bool enabled) async {
+    _voiceCoachingEnabled = enabled;
+    await _update((settings) => settings.voiceCoachingEnabled = enabled);
+  }
+
+  Future<void> setVoiceSpeechRate(double rate) async {
+    final clamped = rate.clamp(0.25, 0.75);
+    _voiceSpeechRate = clamped;
+    await _update((settings) => settings.voiceSpeechRate = clamped);
+  }
+
+  Future<void> setVisualPulseEnabled(bool enabled) async {
+    _visualPulseEnabled = enabled;
+    await _update((settings) => settings.visualPulseEnabled = enabled);
   }
 }

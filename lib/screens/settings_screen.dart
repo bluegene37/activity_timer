@@ -926,6 +926,245 @@ class _SettingsScreenState extends State<SettingsScreen>
                         height: 1,
                         color: AppTheme.separator(isDark: isDark),
                       ),
+                      // Gene - Dec, 26, 2026: add offline voice coaching toggle, speech rate picker, and visual pulse toggle
+                      SignalBuilder(
+                        builder: (_) {
+                          final voiceOn =
+                              appController.voiceCoachingEnabled.value;
+                          final rate = appController.voiceSpeechRate.value;
+                          final selectedRate =
+                              rate <= 0.44 ? 0.4 : (rate >= 0.56 ? 0.62 : 0.5);
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              MergeSemantics(
+                                child: InkWell(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    controller.toggleVoiceCoaching(!voiceOn);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Voice Coaching',
+                                                style: textTheme.titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Speak steps, pour targets, and 3-2-1 offline',
+                                                style: textTheme.bodySmall,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        ExcludeFocus(
+                                          child: CupertinoSwitch(
+                                            key: const Key(
+                                              'settings-voice-coaching',
+                                            ),
+                                            value: voiceOn,
+                                            activeTrackColor:
+                                                colorScheme.primary,
+                                            onChanged: (value) {
+                                              HapticFeedback.selectionClick();
+                                              controller.toggleVoiceCoaching(
+                                                value,
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (voiceOn)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    18,
+                                    0,
+                                    18,
+                                    14,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: SegmentedButton<double>(
+                                          segments: const [
+                                            ButtonSegment(
+                                              value: 0.4,
+                                              label: Text(
+                                                'Slow',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            ButtonSegment(
+                                              value: 0.5,
+                                              label: Text(
+                                                'Normal',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            ButtonSegment(
+                                              value: 0.62,
+                                              label: Text(
+                                                'Brisk',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                          selected: {selectedRate},
+                                          onSelectionChanged: (selection) {
+                                            HapticFeedback.selectionClick();
+                                            controller.setVoiceSpeechRate(
+                                              selection.first,
+                                            );
+                                          },
+                                          style: SegmentedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                            ),
+                                            selectedBackgroundColor: colorScheme
+                                                .primary
+                                                .withValues(alpha: 0.18),
+                                            selectedForegroundColor:
+                                                AppTheme.readableAccent(
+                                                  colorScheme.primary,
+                                                  isDark: isDark,
+                                                ),
+                                            side: BorderSide(
+                                              color: AppTheme.separator(
+                                                isDark: isDark,
+                                              ),
+                                              width: 0.8,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TextButton.icon(
+                                          key: const Key('settings-test-voice'),
+                                          onPressed: () {
+                                            HapticFeedback.selectionClick();
+                                            controller.previewVoiceCoaching();
+                                          },
+                                          icon: Icon(
+                                            CupertinoIcons.speaker_2_fill,
+                                            size: 16,
+                                            color: linkColor,
+                                          ),
+                                          label: Text(
+                                            'Test Voice',
+                                            style: TextStyle(
+                                              color: linkColor,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                      Divider(
+                        height: 1,
+                        color: AppTheme.separator(isDark: isDark),
+                      ),
+                      SignalBuilder(
+                        builder:
+                            (_) => MergeSemantics(
+                              child: InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  controller.toggleVisualPulse(
+                                    !appController.visualPulseEnabled.value,
+                                  );
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Visual Pulse Cues',
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Flash screen edges on step changes and 3-2-1',
+                                              style: textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      ExcludeFocus(
+                                        child: CupertinoSwitch(
+                                          key: const Key(
+                                            'settings-visual-pulse',
+                                          ),
+                                          value:
+                                              appController
+                                                  .visualPulseEnabled
+                                                  .value,
+                                          activeTrackColor: colorScheme.primary,
+                                          onChanged: (value) {
+                                            HapticFeedback.selectionClick();
+                                            controller.toggleVisualPulse(value);
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                      ),
+                      Divider(
+                        height: 1,
+                        color: AppTheme.separator(isDark: isDark),
+                      ),
                       SignalBuilder(
                         builder:
                             (_) => ListTile(

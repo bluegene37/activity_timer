@@ -487,6 +487,8 @@ class ActivitySessionService {
           (data['activeStepDurationMs'] as num?)?.toInt(),
       savedPrepDurationMs: (data['prepDurationMs'] as num?)?.toInt(),
       savedIsMuted: data['isMuted'] as bool? ?? false,
+      savedIsVoiceEnabled: data['isVoiceEnabled'] as bool?,
+      savedTargetRounds: (data['targetRounds'] as num?)?.toInt(),
     );
 
     if (controller.isCompleted.value) {

@@ -12,6 +12,8 @@ import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 import '../services/locator.dart';
 import '../services/ui_messenger.dart';
+// Gene - Dec, 26, 2026: import VoiceCoach for Settings voice preview
+import '../services/voice_coach.dart';
 import 'app_controller.dart';
 
 class SettingsController {
@@ -23,6 +25,8 @@ class SettingsController {
   );
 
   final CuePlayer _cuePlayer = AudioCuePlayer();
+  // Gene - Dec, 26, 2026: voice coach for testing speech rate from Settings
+  final VoiceCoach _voiceCoach = PlatformVoiceCoach();
   late final AppController _appController;
   final notificationStatus = signal<NotificationPermissionStatus>(
     const NotificationPermissionStatus(),
@@ -92,6 +96,8 @@ class SettingsController {
 
   void onClose() {
     unawaited(_cuePlayer.dispose());
+    // Gene - Dec, 26, 2026: stop any preview utterance when Settings closes
+    unawaited(_voiceCoach.dispose());
   }
 
   // MaterialApp is wrapped in a SignalBuilder that reads these values, so
@@ -118,6 +124,25 @@ class SettingsController {
 
   Future<void> toggleHalfwayWarning(bool enabled) async {
     await _appController.setHalfwayWarningEnabled(enabled);
+  }
+
+  // Gene - Dec, 26, 2026: handlers for voice coaching, speech rate preview, and visual pulse
+  Future<void> toggleVoiceCoaching(bool enabled) async {
+    await _appController.setVoiceCoachingEnabled(enabled);
+    if (!enabled) {
+      unawaited(_voiceCoach.stop());
+    }
+  }
+
+  Future<void> setVoiceSpeechRate(double rate) async {
+    await _appController.setVoiceSpeechRate(rate);
+  }
+
+  Future<void> previewVoiceCoaching() =>
+      _voiceCoach.speak('Bloom, pour to 60 grams');
+
+  Future<void> toggleVisualPulse(bool enabled) async {
+    await _appController.setVisualPulseEnabled(enabled);
   }
 
   Future<void> selectDefaultAlarmSound() async {

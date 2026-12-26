@@ -5,9 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
 
+// Gene - Dec, 26, 2026: import BrewDialInSheet, BrewPourPacer, VisualPulseOverlay, BrewController, and DatabaseService
+import '../components/brew_dial_in_sheet.dart';
+import '../components/brew_pour_pacer.dart';
+import '../components/visual_pulse_overlay.dart';
+import '../controllers/app_controller.dart';
+import '../controllers/brew_controller.dart';
 import '../controllers/brew_run_controller.dart';
+import '../models/brew_log_entry.dart';
 import '../models/brew_recipe.dart';
+import '../models/settings.dart';
 import '../services/brew_session_service.dart';
+import '../services/database_service.dart';
+import '../services/locator.dart';
+import '../services/ui_messenger.dart';
 import '../theme/brew_theme.dart';
 
 class BrewRunScreen extends StatefulWidget {
@@ -28,6 +39,29 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
   // Claiming the session writes to the service's signal, so it happens in
   // initState — a write during build would mark the tree dirty mid-build.
   late final BrewRunController _controller;
+  // Gene - Dec, 26, 2026: track whether tasting was already logged for this finished brew
+  bool _hasLoggedTasting = false;
+
+  Future<void> _openDialInSheet(int actualSeconds) async {
+    BrewLogEntry? previous;
+    try {
+      previous = await DatabaseService().getLatestBrewLogForRecipe(
+        _controller.recipe.id,
+      );
+    } catch (_) {}
+    if (!mounted) {
+      return;
+    }
+    final saved = await showBrewDialInEntrySheet(
+      context: context,
+      recipe: _controller.effectiveRecipe,
+      actualSeconds: actualSeconds,
+      previousLog: previous,
+    );
+    if (saved != null && mounted) {
+      setState(() => _hasLoggedTasting = true);
+    }
+  }
 
   // Gene - Dec, 21, 2026: attach brew screen so finish sync doesn't drop the live completion view
   @override
@@ -115,6 +149,30 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
         title: Text(widget.recipe.name),
         // Gene - Dec, 21, 2026: add per-session mute and exit controls matching Activity and Interval screens
         actions: [
+          // Gene - Dec, 26, 2026: per-session voice coaching toggle beside mute
+          SignalBuilder(
+            builder:
+                (_) => IconButton(
+                  icon: Icon(
+                    _controller.isVoiceEnabled.value
+                        ? Icons.record_voice_over
+                        : Icons.voice_over_off,
+                    color:
+                        _controller.isVoiceEnabled.value
+                            ? palette.lead
+                            : palette.inkSoft,
+                    size: 20,
+                  ),
+                  tooltip:
+                      _controller.isVoiceEnabled.value
+                          ? 'Disable voice coaching'
+                          : 'Enable voice coaching',
+                  onPressed: () {
+                    unawaited(HapticFeedback.selectionClick());
+                    _controller.toggleVoice();
+                  },
+                ),
+          ),
           SignalBuilder(
             builder:
                 (_) => IconButton(
@@ -161,352 +219,425 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
 
             return SignalBuilder(
               builder: (_) {
-                // Gene - Dec, 21, 2026: show total time and Brew Again / Back to Brews actions
-                // if (_controller.isFinished.value) {
-                //   return Center(
-                //     child: Text(
-                //       'Brew complete',
-                //       style: TextStyle(fontSize: 28, color: palette.ink),
-                //     ),
-                //   );
-                // }
-                if (_controller.isFinished.value) {
-                  final totalSeconds = _controller.recipe.steps.fold<int>(
-                    0,
-                    (sum, step) => sum + step.seconds,
-                  );
-                  return Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 20,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.coffee, size: 48, color: palette.lead),
-                          const SizedBox(height: 16),
-                          // Gene - Dec, 25, 2026: announce brew completion to screen readers
-                          // Text(
-                          //   'Brew complete',
-                          //   style: TextStyle(
-                          //     fontSize: 28,
-                          //     fontWeight: FontWeight.w600,
-                          //     color: palette.ink,
-                          //   ),
-                          // ),
-                          // const SizedBox(height: 8),
-                          // Text(
-                          //   '${_controller.recipe.name} · ${_clock(Duration(seconds: totalSeconds))} total',
-                          //   textAlign: TextAlign.center,
-                          //   style: TextStyle(
-                          //     fontSize: 15,
-                          //     color: palette.inkSoft,
-                          //   ),
-                          // ),
-                          Semantics(
-                            liveRegion: true,
-                            container: true,
-                            header: true,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Brew complete',
-                                  style: TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w600,
-                                    color: palette.ink,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${_controller.recipe.name} · ${_clock(Duration(seconds: totalSeconds))} total',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: palette.inkSoft,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: () {
-                                _controller.reset();
-                                _controller.start();
-                              },
-                              child: const Text('Brew Again'),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text('Back to Brews'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                final target = _controller.currentTarget;
-                final added = _controller.currentAdded;
-                final rate = _controller.currentRate;
-                final next = _controller.nextStepLabel;
-
-                // Gene - Nov, 14, 2026: Make BrewRunScreen responsive and scrollable with Semantics(liveRegion: true) on step/phase transitions so compact/landscape viewports never overflow.
-                // return Padding(
-                //   padding: const EdgeInsets.symmetric(
-                //     horizontal: 24,
-                //     vertical: 16,
-                //   ),
-                //   child: Column(
-                //     crossAxisAlignment: CrossAxisAlignment.start,
-                //     children: [
-                //       Text(
-                //         _controller.currentStep.name,
-                //         style: TextStyle(fontSize: 20, color: palette.inkSoft),
-                //       ),
-                //       const SizedBox(height: 8),
-                //       Text(
-                //         target == null
-                //             ? _controller.currentStep.kind.displayName
-                //             : 'pour to ${target}g',
-                //         style: TextStyle(
-                //           fontSize: 48,
-                //           height: 1.1,
-                //           letterSpacing: -1.9,
-                //           color: palette.ink,
-                //         ),
-                //       ),
-                //       const SizedBox(height: 8),
-                //       if (added != null)
-                //         Text(
-                //           rate == null
-                //               ? '+${added}g'
-                //               : '+${added}g · ≈${rate.toStringAsFixed(1)} g/s',
-                //           style: TextStyle(fontSize: 16, color: palette.inkSoft),
-                //         ),
-                //       if (_controller.currentStep.description != null) ...[
-                //         const SizedBox(height: 12),
-                //         Text(
-                //           _controller.currentStep.description!,
-                //           style: TextStyle(fontSize: 15, color: palette.inkSoft),
-                //         ),
-                //       ],
-                //       const SizedBox(height: 24),
-                //       if (_controller.currentStep.isPour)
-                //         Text(
-                //           _controller.isPouring ? 'POUR' : 'WAIT',
-                //           style: TextStyle(
-                //             fontSize: 32,
-                //             letterSpacing: 4,
-                //             color:
-                //                 _controller.isPouring
-                //                     ? palette.lead
-                //                     : palette.inkSoft,
-                //           ),
-                //         ),
-                //       const Spacer(),
-                //       Text(
-                //         _clock(_controller.stepRemaining),
-                //         style: TextStyle(fontSize: 64, color: palette.ink),
-                //       ),
-                //       Text(
-                //         'total ${_clock(_controller.totalElapsed)}',
-                //         style: TextStyle(fontSize: 14, color: palette.inkSoft),
-                //       ),
-                //       const SizedBox(height: 16),
-                //       if (next != null)
-                //         Text(
-                //           'next: $next',
-                //           style: TextStyle(fontSize: 15, color: palette.inkSoft),
-                //         ),
-                //       const SizedBox(height: 16),
-                //       Row(
-                //         children: [
-                //           Expanded(
-                //             child: ElevatedButton(
-                //               onPressed:
-                //                   _controller.isRunning.value
-                //                       ? _controller.pause
-                //                       : _controller.start,
-                //               child: Text(
-                //                 _controller.isRunning.value ? 'Pause' : 'Start',
-                //               ),
-                //             ),
-                //           ),
-                //           const SizedBox(width: 12),
-                //           OutlinedButton(
-                //             onPressed: _controller.reset,
-                //             child: const Text('Reset'),
-                //           ),
-                //         ],
-                //       ),
-                //     ],
-                //   ),
-                // );
-                // Gene - Nov, 14, 2026: Moved LayoutBuilder outside SignalBuilder above; return SingleChildScrollView directly inside SignalBuilder.
-                // return LayoutBuilder(
-                //   builder: (context, constraints) {
-                //     final compact = constraints.maxHeight < 540;
-                //     final verticalPad = compact ? 12.0 : 16.0;
-                //     final minBodyHeight =
-                //         (constraints.maxHeight - (verticalPad * 2)).clamp(
-                //           0.0,
-                //           double.infinity,
-                //         );
-                //
-                //     return SingleChildScrollView(
-                return SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: verticalPad,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minBodyHeight),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Semantics(
-                          liveRegion: true,
-                          container: true,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _controller.currentStep.name,
-                                style: TextStyle(
-                                  fontSize: compact ? 18 : 20,
-                                  color: palette.inkSoft,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  target == null
-                                      ? _controller.currentStep.kind.displayName
-                                      : 'pour to ${target}g',
-                                  style: TextStyle(
-                                    fontSize: compact ? 34 : 48,
-                                    height: 1.1,
-                                    letterSpacing: -1.9,
-                                    color: palette.ink,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              if (added != null)
-                                Text(
-                                  rate == null
-                                      ? '+${added}g'
-                                      : '+${added}g · ≈${rate.toStringAsFixed(1)} g/s',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: palette.inkSoft,
-                                  ),
-                                ),
-                              if (_controller.currentStep.description !=
-                                  null) ...[
-                                const SizedBox(height: 12),
-                                Text(
-                                  _controller.currentStep.description!,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: palette.inkSoft,
-                                  ),
-                                ),
-                              ],
-                              SizedBox(height: compact ? 14 : 24),
-                              if (_controller.currentStep.isPour)
-                                Text(
-                                  _controller.isPouring ? 'POUR' : 'WAIT',
-                                  style: TextStyle(
-                                    fontSize: compact ? 24 : 32,
-                                    letterSpacing: 4,
-                                    color:
-                                        _controller.isPouring
-                                            ? palette.lead
-                                            : palette.inkSoft,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 16),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                _clock(_controller.stepRemaining),
-                                style: TextStyle(
-                                  fontSize: compact ? 48 : 64,
-                                  color: palette.ink,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              'total ${_clock(_controller.totalElapsed)}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: palette.inkSoft,
-                              ),
-                            ),
-                            SizedBox(height: compact ? 12 : 16),
-                            if (next != null) ...[
-                              Text(
-                                'next: $next',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: palette.inkSoft,
-                                ),
-                              ),
-                              SizedBox(height: compact ? 12 : 16),
-                            ],
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ElevatedButton(
-                                    onPressed:
-                                        _controller.isRunning.value
-                                            ? _controller.pause
-                                            : _controller.start,
-                                    child: Text(
-                                      _controller.isRunning.value
-                                          ? 'Pause'
-                                          : 'Start',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                OutlinedButton(
-                                  onPressed: _controller.reset,
-                                  child: const Text('Reset'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                final pulseEnabled =
+                    locator.isRegistered<AppController>()
+                        ? locator<AppController>().visualPulseEnabled.value
+                        : AppSettings().visualPulseEnabled;
+                return VisualPulseOverlay(
+                  pulseCue: _controller.pulseCue.value,
+                  color: palette.lead,
+                  enabled: pulseEnabled,
+                  child: _buildBrewBody(
+                    palette: palette,
+                    compact: compact,
+                    verticalPad: verticalPad,
+                    minBodyHeight: minBodyHeight,
                   ),
                 );
               },
             );
           },
+        ),
+      ),
+    );
+  }
+
+  // Gene - Dec, 26, 2026: extract brew body helper so VisualPulseOverlay wraps both running and completed states
+  Widget _buildBrewBody({
+    required BrewPalette palette,
+    required bool compact,
+    required double verticalPad,
+    required double minBodyHeight,
+  }) {
+    // Gene - Dec, 21, 2026: show total time and Brew Again / Back to Brews actions
+    // if (_controller.isFinished.value) {
+    //   return Center(
+    //     child: Text(
+    //       'Brew complete',
+    //       style: TextStyle(fontSize: 28, color: palette.ink),
+    //     ),
+    //   );
+    // }
+    if (_controller.isFinished.value) {
+      final totalSeconds = _controller.effectiveRecipe.totalSeconds;
+      final actualSeconds =
+          _controller.actualTotalSeconds.value ?? totalSeconds;
+      final summaryDuration =
+          actualSeconds != totalSeconds
+              ? '${_clock(Duration(seconds: actualSeconds))} actual · ${_clock(Duration(seconds: totalSeconds))} target'
+              : '${_clock(Duration(seconds: totalSeconds))} total';
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.coffee, size: 48, color: palette.lead),
+              const SizedBox(height: 16),
+              Semantics(
+                liveRegion: true,
+                container: true,
+                header: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Brew complete',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${_controller.recipe.name} · $summaryDuration',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 15, color: palette.inkSoft),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              // Gene - Dec, 26, 2026: optional quick tasting & dial-in log button on completion
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      _hasLoggedTasting
+                          ? null
+                          : () => unawaited(_openDialInSheet(actualSeconds)),
+                  icon: Icon(
+                    _hasLoggedTasting
+                        ? CupertinoIcons.check_mark_circled_solid
+                        : CupertinoIcons.doc_text,
+                    size: 18,
+                    color: palette.lead,
+                  ),
+                  label: Text(
+                    _hasLoggedTasting
+                        ? 'Tasting Logged'
+                        : 'Log Tasting & Dial-In',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    setState(() => _hasLoggedTasting = false);
+                    _controller.reset();
+                    _controller.start();
+                  },
+                  child: const Text('Brew Again'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Back to Brews'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final target = _controller.currentTarget;
+    final added = _controller.currentAdded;
+    final rate = _controller.currentRate;
+    final next = _controller.nextStepLabel;
+    final pacedGrams = _controller.pacedTargetGrams;
+    final pourProgress = _controller.pourWindowProgress;
+    final showScaler = _controller.canScale;
+    final showFinishEarly =
+        _controller.isRunning.value && _controller.isOnFinalStep;
+
+    // Gene - Nov, 14, 2026: Make BrewRunScreen responsive and scrollable with Semantics(liveRegion: true) on step/phase transitions so compact/landscape viewports never overflow.
+    // return Padding(
+    //   padding: const EdgeInsets.symmetric(
+    //     horizontal: 24,
+    //     vertical: 16,
+    //   ),
+    //   child: Column(
+    //     crossAxisAlignment: CrossAxisAlignment.start,
+    //     children: [
+    //       Text(
+    //         _controller.currentStep.name,
+    //         style: TextStyle(fontSize: 20, color: palette.inkSoft),
+    //       ),
+    //       const SizedBox(height: 8),
+    //       Text(
+    //         target == null
+    //             ? _controller.currentStep.kind.displayName
+    //             : 'pour to ${target}g',
+    //         style: TextStyle(
+    //           fontSize: 48,
+    //           height: 1.1,
+    //           letterSpacing: -1.9,
+    //           color: palette.ink,
+    //         ),
+    //       ),
+    //       const SizedBox(height: 8),
+    //       if (added != null)
+    //         Text(
+    //           rate == null
+    //               ? '+${added}g'
+    //               : '+${added}g · ≈${rate.toStringAsFixed(1)} g/s',
+    //           style: TextStyle(fontSize: 16, color: palette.inkSoft),
+    //         ),
+    //       if (_controller.currentStep.description != null) ...[
+    //         const SizedBox(height: 12),
+    //         Text(
+    //           _controller.currentStep.description!,
+    //           style: TextStyle(fontSize: 15, color: palette.inkSoft),
+    //         ),
+    //       ],
+    //       const SizedBox(height: 24),
+    //       if (_controller.currentStep.isPour)
+    //         Text(
+    //           _controller.isPouring ? 'POUR' : 'WAIT',
+    //           style: TextStyle(
+    //             fontSize: 32,
+    //             letterSpacing: 4,
+    //             color:
+    //                 _controller.isPouring
+    //                     ? palette.lead
+    //                     : palette.inkSoft,
+    //           ),
+    //         ),
+    //       const Spacer(),
+    //       Text(
+    //         _clock(_controller.stepRemaining),
+    //         style: TextStyle(fontSize: 64, color: palette.ink),
+    //       ),
+    //       Text(
+    //         'total ${_clock(_controller.totalElapsed)}',
+    //         style: TextStyle(fontSize: 14, color: palette.inkSoft),
+    //       ),
+    //       const SizedBox(height: 16),
+    //       if (next != null)
+    //         Text(
+    //           'next: $next',
+    //           style: TextStyle(fontSize: 15, color: palette.inkSoft),
+    //         ),
+    //       const SizedBox(height: 16),
+    //       Row(
+    //         children: [
+    //           Expanded(
+    //             child: ElevatedButton(
+    //               onPressed:
+    //                   _controller.isRunning.value
+    //                       ? _controller.pause
+    //                       : _controller.start,
+    //               child: Text(
+    //                 _controller.isRunning.value ? 'Pause' : 'Start',
+    //               ),
+    //             ),
+    //           ),
+    //           const SizedBox(width: 12),
+    //           OutlinedButton(
+    //             onPressed: _controller.reset,
+    //             child: const Text('Reset'),
+    //           ),
+    //         ],
+    //       ),
+    //     ],
+    //   ),
+    // );
+    // Gene - Nov, 14, 2026: Moved LayoutBuilder outside SignalBuilder above; return SingleChildScrollView directly inside SignalBuilder.
+    // return LayoutBuilder(
+    //   builder: (context, constraints) {
+    //     final compact = constraints.maxHeight < 540;
+    //     final verticalPad = compact ? 12.0 : 16.0;
+    //     final minBodyHeight =
+    //         (constraints.maxHeight - (verticalPad * 2)).clamp(
+    //           0.0,
+    //           double.infinity,
+    //         );
+    //
+    //     return SingleChildScrollView(
+    return SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: 24, vertical: verticalPad),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minBodyHeight),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              liveRegion: true,
+              container: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _controller.currentStep.name,
+                    style: TextStyle(
+                      fontSize: compact ? 18 : 20,
+                      color: palette.inkSoft,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      target == null
+                          ? _controller.currentStep.kind.displayName
+                          : 'pour to ${target}g',
+                      style: TextStyle(
+                        fontSize: compact ? 34 : 48,
+                        height: 1.1,
+                        letterSpacing: -1.9,
+                        color: palette.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (added != null)
+                    Text(
+                      rate == null
+                          ? '+${added}g'
+                          : '+${added}g · ≈${rate.toStringAsFixed(1)} g/s',
+                      style: TextStyle(fontSize: 16, color: palette.inkSoft),
+                    ),
+                  if (_controller.currentStep.description != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _controller.currentStep.description!,
+                      style: TextStyle(fontSize: 15, color: palette.inkSoft),
+                    ),
+                  ],
+                  SizedBox(height: compact ? 14 : 24),
+                  if (_controller.currentStep.isPour)
+                    Text(
+                      _controller.isPouring ? 'POUR' : 'WAIT',
+                      style: TextStyle(
+                        fontSize: compact ? 24 : 32,
+                        letterSpacing: 4,
+                        color:
+                            _controller.isPouring
+                                ? palette.lead
+                                : palette.inkSoft,
+                      ),
+                    ),
+                  // Gene - Dec, 26, 2026: live pour pacer strip during pour steps and pre-start dose/ratio scaler
+                  if (_controller.currentStep.isPour &&
+                      target != null &&
+                      pacedGrams != null &&
+                      pourProgress != null &&
+                      !showScaler) ...[
+                    SizedBox(height: compact ? 10 : 14),
+                    BrewPourPacerCard(
+                      pacedGrams: pacedGrams,
+                      targetGrams: target,
+                      progress: pourProgress,
+                      isPouring: _controller.isPouring,
+                      palette: palette,
+                    ),
+                  ],
+                  if (showScaler) ...[
+                    SizedBox(height: compact ? 10 : 14),
+                    BrewPreStartScalerBar(
+                      doseGrams: _controller.activeDoseGrams.value,
+                      ratio: _controller.activeRatio.value,
+                      totalWaterGrams:
+                          _controller.effectiveRecipe.totalWaterGrams,
+                      hasOverride: _controller.hasScalingOverride,
+                      palette: palette,
+                      onDoseChanged: _controller.setSessionDose,
+                      onRatioChanged: _controller.setSessionRatio,
+                      onSaveToRecipe: () {
+                        unawaited(() async {
+                          await _controller.saveScalingToRecipe();
+                          if (locator.isRegistered<BrewController>()) {
+                            await locator<BrewController>().refreshRecipes();
+                          }
+                          UiMessenger().showMessage(
+                            'Updated recipe dose and ratio',
+                            title: 'Saved',
+                          );
+                        }());
+                      },
+                      onResetScaling: _controller.resetSessionScaling,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 16),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _clock(_controller.stepRemaining),
+                    style: TextStyle(
+                      fontSize: compact ? 48 : 64,
+                      color: palette.ink,
+                    ),
+                  ),
+                ),
+                Text(
+                  'total ${_clock(_controller.totalElapsed)}',
+                  style: TextStyle(fontSize: 14, color: palette.inkSoft),
+                ),
+                SizedBox(height: compact ? 12 : 16),
+                if (next != null) ...[
+                  Text(
+                    'next: $next',
+                    style: TextStyle(fontSize: 15, color: palette.inkSoft),
+                  ),
+                  SizedBox(height: compact ? 12 : 16),
+                ],
+                if (showFinishEarly) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        unawaited(HapticFeedback.mediumImpact());
+                        _controller.finishEarly();
+                      },
+                      icon: Icon(
+                        Icons.check_circle_outline,
+                        size: 18,
+                        color: palette.lead,
+                      ),
+                      label: const Text('Finish Drawdown'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed:
+                            _controller.isRunning.value
+                                ? _controller.pause
+                                : _controller.start,
+                        child: Text(
+                          _controller.isRunning.value ? 'Pause' : 'Start',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton(
+                      onPressed: _controller.reset,
+                      child: const Text('Reset'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

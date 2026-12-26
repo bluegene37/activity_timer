@@ -322,6 +322,9 @@ class BrewSessionService {
       stepStartedAtMs: data['stepStartedAtMs'] as int?,
       wasRunning: data['isRunning'] as bool? ?? false,
       savedIsMuted: data['isMuted'] as bool? ?? false,
+      savedIsVoiceEnabled: data['isVoiceEnabled'] as bool?,
+      savedActiveDoseGrams: (data['activeDoseGrams'] as num?)?.toDouble(),
+      savedActiveRatio: (data['activeRatio'] as num?)?.toDouble(),
     );
 
     if (controller.isFinished.value) {

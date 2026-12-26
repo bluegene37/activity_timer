@@ -419,8 +419,12 @@ class ActivityListScreen extends StatelessWidget {
                       final originalIndex = controller.sequences.indexOf(
                         sequence,
                       );
+                      // Gene - Dec, 26, 2026: include finite round count in routine total duration
+                      // final totalDuration = controller.formatTotalDuration(
+                      //   sequence.totalDuration,
+                      // );
                       final totalDuration = controller.formatTotalDuration(
-                        sequence.totalDuration,
+                        sequence.totalDurationWithRounds,
                       );
                       final isFitness = sequence.category == 'fitness';
                       final isWork = sequence.category == 'work';
@@ -674,6 +678,32 @@ class ActivityListScreen extends StatelessWidget {
                                         const SizedBox(width: 4),
                                         Text(
                                           'Loop',
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: AppTheme.readableAccent(
+                                              colorScheme.primary,
+                                              isDark: isDark,
+                                            ),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  // Gene - Dec, 26, 2026: display Nx badge for finite multi-round routines
+                                  else if (sequence.hasFiniteRounds)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          CupertinoIcons.repeat,
+                                          size: 14,
+                                          color: AppTheme.readableAccent(
+                                            colorScheme.primary,
+                                            isDark: isDark,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '${sequence.effectiveRounds}x',
                                           style: textTheme.bodySmall?.copyWith(
                                             color: AppTheme.readableAccent(
                                               colorScheme.primary,

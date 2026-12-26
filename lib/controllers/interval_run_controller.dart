@@ -8,13 +8,17 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
 import 'package:signals/signals_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../components/visual_pulse_overlay.dart';
 import '../models/interval_timer.dart';
 import '../models/session_history.dart';
+import '../models/settings.dart';
 import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 import '../services/database_service.dart';
 // Gene - Nov, 14, 2026: Added IntervalSessionService import to disarm interval timers on schedule completion and re-arm on reset/snooze.
 import '../services/interval_session_service.dart';
+// Gene - Dec, 26, 2026: import VoiceCoach for offline spoken interval announcements
+import '../services/voice_coach.dart';
 // Gene - Nov, 22, 2026: Use WakelockCoordinator so ending/pausing one session does not drop wakelock for other active sessions.
 import '../services/wakelock_coordinator.dart';
 
@@ -26,14 +30,25 @@ import '../services/wakelock_coordinator.dart';
 /// fires. Owning it here (via `IntervalSessionService`) lets the screen be
 /// popped — minimized — without stopping the schedule.
 class IntervalRunController {
+  // Gene - Dec, 26, 2026: inject optional VoiceCoach for offline spoken interval cues
+  // IntervalRunController({
+  //   required this.timer,
+  //   CuePlayer? cuePlayer,
+  //   AlarmScheduler? scheduler,
+  //   DateTime Function()? clock,
+  //   Future<void> Function(SessionHistory)? historyLogger,
+  //   this.tickInterval = const Duration(seconds: 1),
+  // }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
   IntervalRunController({
     required this.timer,
     CuePlayer? cuePlayer,
     AlarmScheduler? scheduler,
+    VoiceCoach? voiceCoach,
     DateTime Function()? clock,
     Future<void> Function(SessionHistory)? historyLogger,
     this.tickInterval = const Duration(seconds: 1),
   }) : _cuePlayer = cuePlayer ?? AudioCuePlayer(),
+       _voiceCoach = voiceCoach ?? PlatformVoiceCoach(),
        _scheduler =
            scheduler ??
            LocalNotificationAlarmScheduler(
@@ -49,6 +64,8 @@ class IntervalRunController {
 
   final CuePlayer _cuePlayer;
   final AlarmScheduler _scheduler;
+  // Gene - Dec, 26, 2026: offline voice coach collaborator
+  final VoiceCoach _voiceCoach;
   final DateTime Function() _now;
   final Future<void> Function(SessionHistory) _logHistory;
 
@@ -63,15 +80,53 @@ class IntervalRunController {
   final isMuted = signal(false);
   // Gene - Dec, 23, 2026: freeze countdown at pause time while the wall clock keeps ticking
   final pausedAt = signal<DateTime?>(null);
+  // Gene - Dec, 26, 2026: per-session voice toggle and screen-edge pulse cue signal
+  final isVoiceEnabled = signal<bool>(AppSettings().voiceCoachingEnabled);
+  final pulseCue = signal<PulseCue?>(null);
 
   /// Today's full alarm schedule, computed once per (re)initialization.
   List<DateTime> allAlarmTimes = const [];
 
   Timer? _ticker;
   Timer? _clockTicker;
+  Timer? _speechDelayTimer;
+  int _pulseSeq = 0;
   bool _isClosed = false;
   bool _isSnoozeOnly = false;
   bool _hasCustomSnooze = false;
+
+  void _emitPulse(PulseKind kind) {
+    pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
+  }
+
+  void _cancelPendingSpeech() {
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
+    unawaited(_voiceCoach.stop());
+  }
+
+  void _scheduleSpeech(String text) {
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
+    if (_isClosed || isMuted.value || !isVoiceEnabled.value) {
+      return;
+    }
+    _speechDelayTimer = Timer(const Duration(milliseconds: 280), () {
+      _speechDelayTimer = null;
+      if (_isClosed || isMuted.value || !isVoiceEnabled.value) {
+        return;
+      }
+      unawaited(_voiceCoach.speak(text));
+    });
+  }
+
+  void toggleVoice() {
+    isVoiceEnabled.value = !isVoiceEnabled.value;
+    if (!isVoiceEnabled.value) {
+      _cancelPendingSpeech();
+    }
+    _persistSessionIfActive();
+  }
 
   bool get isClosed => _isClosed;
 
@@ -138,6 +193,8 @@ class IntervalRunController {
     'nextAlarmTimeMs': nextAlarmTime.value.millisecondsSinceEpoch,
     'segmentStartTimeMs': segmentStartTime.value.millisecondsSinceEpoch,
     'isMuted': isMuted.value,
+    // Gene - Dec, 26, 2026: persist per-session voice coaching flag
+    'isVoiceEnabled': isVoiceEnabled.value,
     'isSnoozeOnly': _isSnoozeOnly,
     'hasCustomSnooze': _hasCustomSnooze,
     // Gene - Dec, 23, 2026: save pause timestamp so a killed app keeps the frozen countdown
@@ -149,6 +206,10 @@ class IntervalRunController {
     bool syncAlarms = true,
   }) {
     isMuted.value = data['isMuted'] as bool? ?? false;
+    final savedVoice = data['isVoiceEnabled'] as bool?;
+    if (savedVoice != null) {
+      isVoiceEnabled.value = savedVoice;
+    }
     _isSnoozeOnly = data['isSnoozeOnly'] as bool? ?? false;
     _hasCustomSnooze = data['hasCustomSnooze'] as bool? ?? false;
     final rawAlarms = data['allAlarmTimesMs'];
@@ -968,13 +1029,23 @@ class IntervalRunController {
     if (!isCompleted.value && syncAlarms) {
       unawaited(_syncBackgroundAlarms());
     }
-    if (!playCue || isMuted.value) {
+    if (!playCue) {
       return;
     }
     if (isCompleted.value) {
-      unawaited(_cuePlayer.playCompletion());
+      _emitPulse(PulseKind.completion);
+      if (!isMuted.value) {
+        unawaited(_cuePlayer.playCompletion());
+        // Gene - Dec, 26, 2026: announce interval schedule completion after chime
+        _scheduleSpeech(VoicePhrases.intervalComplete(timer.name));
+      }
     } else {
-      unawaited(_cuePlayer.playAlarm(timer.alarmSound));
+      _emitPulse(PulseKind.transition);
+      if (!isMuted.value) {
+        unawaited(_cuePlayer.playAlarm(timer.alarmSound));
+        // Gene - Dec, 26, 2026: announce interval alarm name after chime
+        _scheduleSpeech(VoicePhrases.intervalAlarm(timer.name));
+      }
     }
   }
 
@@ -1129,6 +1200,8 @@ class IntervalRunController {
 
   /// The forward button: silently skip to the next alarm.
   void skipToNext() {
+    // Gene - Dec, 26, 2026: cancel queued speech when skipping
+    _cancelPendingSpeech();
     // Gene - Dec, 25, 2026: skip double Hive write in _advance since skipToNext saves right below
     // _advance();
     _advance(persist: false);
@@ -1181,6 +1254,8 @@ class IntervalRunController {
       isRunning.value = false;
       _ticker?.cancel();
       _ticker = null;
+      // Gene - Dec, 26, 2026: cancel queued speech on pause
+      _cancelPendingSpeech();
       _startClockTicker();
       unawaited(WakelockCoordinator.releaseIfIdle());
     } else {
@@ -1199,6 +1274,10 @@ class IntervalRunController {
 
   void toggleMute() {
     isMuted.value = !isMuted.value;
+    // Gene - Dec, 26, 2026: stop speech immediately when muting
+    if (isMuted.value) {
+      _cancelPendingSpeech();
+    }
     _persistSessionIfActive();
     unawaited(_syncBackgroundAlarms());
   }
@@ -1235,6 +1314,8 @@ class IntervalRunController {
   // }
   void reset() {
     _ticker?.cancel();
+    // Gene - Dec, 26, 2026: cancel queued speech on reset
+    _cancelPendingSpeech();
     // Gene - Dec, 23, 2026: clear pause time when resetting schedule
     pausedAt.value = null;
     isCompleted.value = false;
@@ -1360,8 +1441,12 @@ class IntervalRunController {
     _isClosed = true;
     _ticker?.cancel();
     _clockTicker?.cancel();
+    // Gene - Dec, 26, 2026: stop and dispose voice coach on close
+    _speechDelayTimer?.cancel();
+    _speechDelayTimer = null;
     isRunning.value = false;
     unawaited(_cuePlayer.dispose());
+    unawaited(_voiceCoach.dispose());
     unawaited(_scheduler.cancelAll());
     unawaited(WakelockCoordinator.releaseIfIdle());
   }

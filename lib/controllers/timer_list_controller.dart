@@ -278,6 +278,25 @@ class TimerListController {
     }
   }
 
+  // Gene - Dec, 26, 2026: set explicit finite round count or infinite loop on the routine
+  Future<void> setTargetRounds(int rounds, {bool infinite = false}) async {
+    final routine = sequence.value;
+    if (infinite) {
+      routine.defaultLoopEnabled = true;
+    } else {
+      routine.defaultLoopEnabled = false;
+      routine.targetRounds = rounds.clamp(1, 99);
+    }
+    try {
+      await _databaseService.updateActivitySequence(routine);
+      sequence.set(routine, force: true);
+      ActivitySessionService().refreshIfActive(routine);
+    } catch (e) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      UiMessenger().showMessage('Failed to update rounds: $e', title: 'Error');
+    }
+  }
+
   Future<void> updatePreparationSeconds(int seconds) async {
     final routine = sequence.value;
     routine.preparationSeconds = seconds;

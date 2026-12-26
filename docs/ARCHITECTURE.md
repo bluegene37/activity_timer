@@ -297,8 +297,9 @@ reordering, or reusing an id corrupts existing installs. Current allocation:
 | 0–4 | activity/interval/session models | | 8 | `BrewRecipe` |
 | 5 | `AlarmSound` | | 9 | `BrewStep` |
 | 6–7 | settings/theme | | 10–11 | `BrewStepKind`, `BrewMethod` |
+| 12 | `BrewLogEntry` | | 13 | `BrewTasteDirection` |
 
-**Next free id: 12.**
+**Next free id: 14.**
 
 Adding an enum value is backwards-compatible — append with the next
 `@HiveField` index, never insert. After any model edit:

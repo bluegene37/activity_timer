@@ -7,14 +7,15 @@ import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
 
 import '../components/glowing_timer_ring.dart';
+// Gene - Dec, 26, 2026: import VisualPulseOverlay and settings/app controller for pulse cues
+import '../components/visual_pulse_overlay.dart';
 import '../controllers/activity_run_controller.dart';
-// Gene - Dec, 21, 2026: unused after switching mute button to per-session state
-// import '../controllers/app_controller.dart';
+import '../controllers/app_controller.dart';
 import '../models/activity_timer.dart';
 import '../models/interval_phase.dart';
-// import '../models/settings.dart';
+import '../models/settings.dart';
 import '../services/activity_session_service.dart';
-// import '../services/locator.dart';
+import '../services/locator.dart';
 import '../theme/app_theme.dart';
 import '../utils/time_format.dart';
 
@@ -203,6 +204,30 @@ class _TimerScreenState extends State<TimerScreen> {
               //           ? 'Mute sound'
               //           : 'Enable sound',
               // ),
+              // Gene - Dec, 26, 2026: per-session offline voice coaching toggle beside mute
+              IconButton(
+                icon: Icon(
+                  _c.isVoiceEnabled.value
+                      ? Icons.record_voice_over
+                      : Icons.voice_over_off,
+                  color:
+                      _c.isVoiceEnabled.value
+                          ? AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: theme.brightness == Brightness.dark,
+                          )
+                          : colorScheme.onSurfaceVariant,
+                  size: 20,
+                ),
+                onPressed: () {
+                  unawaited(HapticFeedback.selectionClick());
+                  _c.toggleVoice();
+                },
+                tooltip:
+                    _c.isVoiceEnabled.value
+                        ? 'Disable voice coaching'
+                        : 'Enable voice coaching',
+              ),
               IconButton(
                 icon: Icon(
                   _c.isMuted.value
@@ -263,30 +288,55 @@ class _TimerScreenState extends State<TimerScreen> {
               const SizedBox(width: 4),
             ],
           ),
-          body:
-              _c.isCompleted.value
-                  ? _buildCompletedView(textTheme, colorScheme)
-                  : isLandscape
-                  ? _buildLandscapeLayout(
-                    progress,
-                    remainingSeconds,
-                    textTheme,
-                    colorScheme,
-                  )
-                  // Gene - Nov, 16, 2026: Pass optional minuteSweepProgress to portrait layout.
-                  // : _buildPortraitLayout(
-                  //   progress,
-                  //   remainingSeconds,
-                  //   textTheme,
-                  //   colorScheme,
-                  // ),
-                  : _buildPortraitLayout(
-                    progress,
-                    remainingSeconds,
-                    textTheme,
-                    colorScheme,
-                    minuteSweepProgress: minuteSweepProgress,
-                  ),
+          // Gene - Dec, 26, 2026: wrap body in VisualPulseOverlay for muted/gym transition pulses
+          // body:
+          //     _c.isCompleted.value
+          //         ? _buildCompletedView(textTheme, colorScheme)
+          //         : isLandscape
+          //         ? _buildLandscapeLayout(
+          //           progress,
+          //           remainingSeconds,
+          //           textTheme,
+          //           colorScheme,
+          //         )
+          //         : _buildPortraitLayout(
+          //           progress,
+          //           remainingSeconds,
+          //           textTheme,
+          //           colorScheme,
+          //           minuteSweepProgress: minuteSweepProgress,
+          //         ),
+          body: VisualPulseOverlay(
+            pulseCue: _c.pulseCue.value,
+            color: _getPhaseColor(
+              _c.isPreparing.value
+                  ? IntervalPhase.prepare
+                  : _c.currentTimer.phase,
+              progress,
+              colorScheme.primary,
+            ),
+            enabled:
+                locator.isRegistered<AppController>()
+                    ? locator<AppController>().visualPulseEnabled.value
+                    : AppSettings().visualPulseEnabled,
+            child:
+                _c.isCompleted.value
+                    ? _buildCompletedView(textTheme, colorScheme)
+                    : isLandscape
+                    ? _buildLandscapeLayout(
+                      progress,
+                      remainingSeconds,
+                      textTheme,
+                      colorScheme,
+                    )
+                    : _buildPortraitLayout(
+                      progress,
+                      remainingSeconds,
+                      textTheme,
+                      colorScheme,
+                      minuteSweepProgress: minuteSweepProgress,
+                    ),
+          ),
         );
       },
     );
@@ -717,9 +767,30 @@ class _TimerScreenState extends State<TimerScreen> {
                                         ),
                                       ),
                                     ),
-                                    // if (_c.loopEnabled.value &&
-                                    //     _c.loopCount.value > 0)
-                                    if (loopEnabled && loopCount > 0)
+                                    // Gene - Dec, 26, 2026: show Round X of Y pill for finite multi-round routines alongside infinite Loop pill
+                                    if (_c.isFiniteRounds)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colorScheme.primary.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            AppTheme.pillRadius,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Round ${loopCount + 1} of ${_c.targetRounds.value}',
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: readablePrimary,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      )
+                                    else if (loopEnabled && loopCount > 0)
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 10,
@@ -1189,6 +1260,34 @@ class _TimerScreenState extends State<TimerScreen> {
                               phaseColor,
                               icon: activeIcon,
                             ),
+                          // Gene - Dec, 26, 2026: show Round X of Y badge in landscape mode too
+                          if (!_c.isPreparing.value && _c.isFiniteRounds)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary.withValues(
+                                  alpha: 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  AppTheme.pillRadius,
+                                ),
+                              ),
+                              child: Text(
+                                'Round ${_c.loopCount.value + 1} of ${_c.targetRounds.value}',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: AppTheme.readableAccent(
+                                    colorScheme.primary,
+                                    isDark:
+                                        Theme.of(context).brightness ==
+                                        Brightness.dark,
+                                  ),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
                           Text(
                             _c.isPreparing.value
                                 ? 'GET READY!'
@@ -1527,6 +1626,42 @@ class _TimerScreenState extends State<TimerScreen> {
       );
     }
 
+    // Gene - Dec, 26, 2026: show next finite round preview on the final step of a non-final round
+    if (_c.isFiniteRounds && _c.loopCount.value + 1 < _c.targetRounds.value) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(AppTheme.pillRadius),
+          border: Border.all(color: colorScheme.outlineVariant, width: 0.8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              CupertinoIcons.repeat,
+              size: 15,
+              color: AppTheme.readableAccent(
+                colorScheme.primary,
+                isDark: isDark,
+                background: colorScheme.surface,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'Next: Round ${_c.loopCount.value + 2} · ${_c.timers[0].name}',
+                style: textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (_c.loopEnabled.value) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1647,7 +1782,7 @@ class _TimerScreenState extends State<TimerScreen> {
                 ],
               ),
             ),
-            if (_c.loopCount.value > 0) ...[
+            if (_c.isFiniteRounds || _c.loopCount.value > 0) ...[
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -1658,16 +1793,11 @@ class _TimerScreenState extends State<TimerScreen> {
                   color: colorScheme.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(AppTheme.pillRadius),
                 ),
-                // Gene - Nov, 22, 2026: Fix broken string interpolation so loop count number renders instead of controller.toString().
-                // child: Text(
-                //   'Loops completed: $_c.loopCount.value',
-                //   style: textTheme.titleSmall?.copyWith(
-                //     color: colorScheme.primary,
-                //     fontWeight: FontWeight.w700,
-                //   ),
-                // ),
+                // Gene - Dec, 26, 2026: show Rounds completed for finite multi-round routines
                 child: Text(
-                  'Loops completed: ${_c.loopCount.value}',
+                  _c.isFiniteRounds
+                      ? 'Rounds completed: ${_c.targetRounds.value}'
+                      : 'Loops completed: ${_c.loopCount.value}',
                   style: textTheme.titleSmall?.copyWith(
                     color: AppTheme.readableAccent(
                       colorScheme.primary,

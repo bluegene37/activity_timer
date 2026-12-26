@@ -910,49 +910,125 @@ class _TimerListScreenState extends State<TimerListScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            // Gene - Dec, 26, 2026: wrap category badge, Rounds chip, and Prep picker cleanly on narrow viewports
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.primary.withValues(
-                                          alpha: 0.12,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primary.withValues(
+                                      alpha: 0.12,
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        CupertinoIcons.flame_fill,
+                                        color: AppTheme.readableAccent(
+                                          colorScheme.primary,
+                                          isDark: isDark,
                                         ),
-                                        borderRadius: BorderRadius.circular(6),
+                                        size: 12,
                                       ),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            CupertinoIcons.flame_fill,
-                                            color: AppTheme.readableAccent(
-                                              colorScheme.primary,
-                                              isDark: isDark,
-                                            ),
-                                            size: 12,
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        routine.category.toUpperCase(),
+                                        style: TextStyle(
+                                          color: AppTheme.readableAccent(
+                                            colorScheme.primary,
+                                            isDark: isDark,
                                           ),
-                                          const SizedBox(width: 5),
-                                          Text(
-                                            routine.category.toUpperCase(),
-                                            style: TextStyle(
-                                              color: AppTheme.readableAccent(
-                                                colorScheme.primary,
-                                                isDark: isDark,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                InkWell(
+                                  key: const Key('timer-list-rounds-chip'),
+                                  borderRadius: BorderRadius.circular(
+                                    AppTheme.pillRadius,
+                                  ),
+                                  onTap: () {
+                                    unawaited(HapticFeedback.selectionClick());
+                                    _showRoundsSheet(context, controller);
+                                  },
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    child: Center(
+                                      widthFactor: 1.0,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              (routine.defaultLoopEnabled ||
+                                                      routine.hasFiniteRounds)
+                                                  ? colorScheme.primary
+                                                      .withValues(alpha: 0.14)
+                                                  : colorScheme
+                                                      .surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(
+                                            AppTheme.pillRadius,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              CupertinoIcons.repeat,
+                                              size: 12,
+                                              color:
+                                                  (routine.defaultLoopEnabled ||
+                                                          routine
+                                                              .hasFiniteRounds)
+                                                      ? AppTheme.readableAccent(
+                                                        colorScheme.primary,
+                                                        isDark: isDark,
+                                                      )
+                                                      : colorScheme
+                                                          .onSurfaceVariant,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              routine.defaultLoopEnabled
+                                                  ? '∞ Loop'
+                                                  : '${routine.effectiveRounds}x',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color:
+                                                    (routine.defaultLoopEnabled ||
+                                                            routine
+                                                                .hasFiniteRounds)
+                                                        ? AppTheme.readableAccent(
+                                                          colorScheme.primary,
+                                                          isDark: isDark,
+                                                        )
+                                                        : colorScheme
+                                                            .onSurfaceVariant,
+                                                fontWeight: FontWeight.w700,
                                               ),
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.5,
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ],
+                                  ),
                                 ),
                                 // Prep countdown picker
                                 PopupMenuButton<int>(
@@ -1045,9 +1121,10 @@ class _TimerListScreenState extends State<TimerListScreen> {
                                         style: textTheme.bodySmall,
                                       ),
                                       const SizedBox(height: 2),
+                                      // Gene - Dec, 26, 2026: reflect multi-round total duration when finite rounds > 1
                                       Text(
                                         controller.formatDuration(
-                                          routine.totalDuration,
+                                          routine.totalDurationWithRounds,
                                         ),
                                         style: textTheme.titleLarge?.copyWith(
                                           fontWeight: FontWeight.w800,
@@ -1089,16 +1166,39 @@ class _TimerListScreenState extends State<TimerListScreen> {
                       const SizedBox(height: 22),
 
                       // Individual Timers Header
+                      // Gene - Dec, 26, 2026: wrap Intervals & Steps header so 320px @ 2.0x text scale never overflows
+                      // Row(
+                      //   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      //   children: [
+                      //     Text(
+                      //       'Intervals & Steps',
+                      //       style: textTheme.titleMedium?.copyWith(
+                      //         fontWeight: FontWeight.w700,
+                      //         letterSpacing: -0.2,
+                      //       ),
+                      //     ),
+                      //     Text(
+                      //       '${timers.length} items',
+                      //       style: textTheme.bodySmall?.copyWith(
+                      //         fontWeight: FontWeight.w600,
+                      //       ),
+                      //     ),
+                      //   ],
+                      // ),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Intervals & Steps',
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
+                          Expanded(
+                            child: Text(
+                              'Intervals & Steps',
+                              style: textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             '${timers.length} items',
                             style: textTheme.bodySmall?.copyWith(
@@ -1556,6 +1656,185 @@ class _TimerListScreenState extends State<TimerListScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  // Gene - Dec, 26, 2026: bottom sheet for choosing finite rounds (1..99) or infinite loop
+  void _showRoundsSheet(BuildContext context, TimerListController controller) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final current = controller.sequence.value;
+    var selectedRounds = current.effectiveRounds;
+    var infinite = current.defaultLoopEnabled;
+
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: theme.scaffoldBackgroundColor,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder:
+            (sheetContext) => StatefulBuilder(
+              builder:
+                  (context, setSheetState) => SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Routine Rounds',
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Close',
+                                icon: const Icon(
+                                  CupertinoIcons.xmark_circle_fill,
+                                  size: 22,
+                                ),
+                                color: colorScheme.onSurfaceVariant,
+                                onPressed: () => Navigator.pop(sheetContext),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Repeat all steps for a fixed number of rounds or loop endlessly.',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final count in const [1, 2, 3, 4, 5, 8, 10])
+                                ChoiceChip(
+                                  label: Text('${count}x'),
+                                  selected:
+                                      !infinite && selectedRounds == count,
+                                  onSelected: (_) {
+                                    HapticFeedback.selectionClick();
+                                    unawaited(
+                                      controller.setTargetRounds(count),
+                                    );
+                                    Navigator.pop(sheetContext);
+                                  },
+                                ),
+                              ChoiceChip(
+                                label: const Text('∞ Infinite'),
+                                selected: infinite,
+                                onSelected: (_) {
+                                  HapticFeedback.selectionClick();
+                                  unawaited(
+                                    controller.setTargetRounds(
+                                      selectedRounds,
+                                      infinite: true,
+                                    ),
+                                  );
+                                  Navigator.pop(sheetContext);
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.cardBackground(isDark: isDark),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppTheme.separator(isDark: isDark),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Custom rounds',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  key: const Key('rounds-decrement'),
+                                  tooltip: 'Decrease rounds',
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 44,
+                                  ),
+                                  icon: const Icon(CupertinoIcons.minus_circle),
+                                  onPressed:
+                                      selectedRounds <= 1
+                                          ? null
+                                          : () => setSheetState(() {
+                                            infinite = false;
+                                            selectedRounds -= 1;
+                                          }),
+                                ),
+                                Text(
+                                  '${selectedRounds}x',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                IconButton(
+                                  key: const Key('rounds-increment'),
+                                  tooltip: 'Increase rounds',
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 44,
+                                  ),
+                                  icon: const Icon(CupertinoIcons.plus_circle),
+                                  onPressed:
+                                      selectedRounds >= 99
+                                          ? null
+                                          : () => setSheetState(() {
+                                            infinite = false;
+                                            selectedRounds += 1;
+                                          }),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                unawaited(
+                                  controller.setTargetRounds(
+                                    selectedRounds,
+                                    infinite: infinite,
+                                  ),
+                                );
+                                Navigator.pop(sheetContext);
+                              },
+                              child: const Text('Apply'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+            ),
       ),
     );
   }
