@@ -17,6 +17,9 @@ import 'services/alarm_scheduler.dart';
 import 'services/brew_session_service.dart';
 import 'services/database_service.dart';
 import 'services/interval_session_service.dart';
+// Gene - Dec, 26, 2026: import live surface coordinator and inbound launch action router
+import 'services/launch_action_router.dart';
+import 'services/live_surface_service.dart';
 import 'services/locator.dart';
 import 'services/ui_messenger.dart';
 import 'theme/app_theme.dart';
@@ -85,12 +88,20 @@ Future<void> main() async {
   await BrewSessionService().restoreSessionIfActive();
   await IntervalSessionService().syncAllArmedTimers();
 
+  // Gene - Dec, 26, 2026: start OS live surface syncing and wire inbound quick-action/Siri/lock-screen controls
+  LiveSurfaceCoordinator().start();
+  final launchActionRouter = LaunchActionRouter();
+  launchActionRouter.attach();
+
   if (!handledLaunchAction &&
       (launchDetails?.didNotificationLaunchApp ?? false)) {
     final response = launchDetails?.notificationResponse;
     final payload = response?.payload;
     if (payload != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(
+          LiveSurfaceCoordinator().gateway.consumePendingLaunchAction(),
+        );
         unawaited(
           LocalNotificationAlarmScheduler.handlePayload(
             payload,
@@ -99,7 +110,15 @@ Future<void> main() async {
           ),
         );
       });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(launchActionRouter.drainPendingAction());
+      });
     }
+  } else {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(launchActionRouter.drainPendingAction());
+    });
   }
 
   runApp(const MyApp());

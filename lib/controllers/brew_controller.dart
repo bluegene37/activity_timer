@@ -1,3 +1,6 @@
+// Gene - Dec, 26, 2026: import dart:async for unawaited quick-action sync
+import 'dart:async';
+
 import 'package:signals/signals_flutter.dart';
 
 // Gene - Dec, 26, 2026: import BrewLogEntry for recipe dial-in summaries
@@ -8,6 +11,8 @@ import '../routes/app_routes.dart';
 // Gene - Nov, 22, 2026: Clear active brew session when deleting its recipe (alphabetical directives order).
 import '../services/brew_session_service.dart';
 import '../services/database_service.dart';
+// Gene - Dec, 26, 2026: sync top brew recipe into OS app-icon quick actions
+import '../services/live_surface_service.dart';
 import '../services/ui_messenger.dart';
 
 class BrewController {
@@ -51,6 +56,7 @@ class BrewController {
       final stored = await _databaseService.getAllBrewRecipes();
       stored.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       recipes.value = List.of(stored);
+      unawaited(LiveSurfaceCoordinator().syncQuickActions(brews: recipes));
       await refreshLatestLogs();
     } catch (e) {
       UiMessenger().showMessage('Failed to load brews: $e', title: 'Error');

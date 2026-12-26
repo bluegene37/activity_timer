@@ -26,10 +26,11 @@ class AppController {
   // Gene - Nov, 8, 2026: Added reactive signals for 3-2-1 countdown beeps and 50% halfway warning cue.
   final countdownBeepsEnabled = signal(true);
   final halfwayWarningEnabled = signal(false);
-  // Gene - Dec, 26, 2026: reactive signals for voice coaching, speech rate, and visual pulse cues
+  // Gene - Dec, 26, 2026: reactive signals for voice coaching, speech rate, visual pulse cues, and active shell tab
   final voiceCoachingEnabled = signal(false);
   final voiceSpeechRate = signal(0.5);
   final visualPulseEnabled = signal(false);
+  final selectedTab = signal(0);
 
   void onInit() {
     _loadSettings();

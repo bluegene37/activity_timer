@@ -12,6 +12,8 @@ import '../routes/app_routes.dart';
 // Gene - Nov, 22, 2026: Clear active activity session when deleting its sequence (alphabetical directives order).
 import '../services/activity_session_service.dart';
 import '../services/database_service.dart';
+// Gene - Dec, 26, 2026: sync top routine into OS app-icon quick actions
+import '../services/live_surface_service.dart';
 import '../services/ui_messenger.dart';
 import '../utils/time_format.dart';
 
@@ -50,6 +52,7 @@ class ActivityListController {
     try {
       final loadedSequences = await _databaseService.getAllActivitySequences();
       sequences.value = List.of(loadedSequences);
+      unawaited(LiveSurfaceCoordinator().syncQuickActions(routines: sequences));
     } catch (e) {
       UiMessenger().showMessage(
         'Failed to load activities: $e',

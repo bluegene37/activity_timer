@@ -6,6 +6,10 @@ import io.flutter.embedding.android.FlutterActivity
 // class MainActivity : FlutterActivity()
 import android.content.Context
 import android.content.Intent
+// Gene - Dec, 26, 2026: imports for dynamic app-icon launcher shortcuts and live surface main-thread dispatch
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.app.NotificationManager
 import android.media.AudioAttributes
 // Gene - Dec, 26, 2026: imports for offline Android TextToSpeech and transient audio ducking
@@ -14,6 +18,8 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -28,6 +34,37 @@ import java.util.Locale
 import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
+  // Gene - Dec, 26, 2026: static live surface channel bridge and intent extras for lock-screen controls and launcher shortcuts
+  companion object {
+    const val ACTION_LIVE_SURFACE = "dev.genexis.activitytimer.ACTION_LIVE_SURFACE"
+    const val EXTRA_ACTION = "live_surface_action"
+    const val EXTRA_SESSION_TYPE = "live_surface_session_type"
+    const val EXTRA_SESSION_ID = "live_surface_session_id"
+    const val EXTRA_MINUTES = "live_surface_minutes"
+    const val EXTRA_TARGET_ID = "live_surface_target_id"
+    const val EXTRA_TAB = "live_surface_tab"
+
+    @Volatile
+    private var liveSurfaceChannel: MethodChannel? = null
+
+    @Volatile
+    private var dartReady = false
+
+    @Volatile
+    private var pendingLaunchAction: Map<String, Any>? = null
+
+    fun dispatchLiveActionIfAttached(payload: Map<String, Any>): Boolean {
+      if (!dartReady) return false
+      val channel = liveSurfaceChannel ?: return false
+      Handler(Looper.getMainLooper()).post {
+        try {
+          channel.invokeMethod("onLaunchAction", payload)
+        } catch (_: Throwable) {}
+      }
+      return true
+    }
+  }
+
   // Gene - Dec, 26, 2026: hold lazy TextToSpeech engine and transient audio focus handle
   private var tts: TextToSpeech? = null
   private var ttsReady = false
@@ -36,8 +73,63 @@ class MainActivity : FlutterActivity() {
   private var pendingSpeechRate: Float = 1.0f
   private var ttsFocusRequest: AudioFocusRequest? = null
 
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    extractLaunchAction(intent)?.let { pendingLaunchAction = it }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    extractLaunchAction(intent)?.let { action ->
+      if (!dispatchLiveActionIfAttached(action)) {
+        pendingLaunchAction = action
+      }
+    }
+  }
+
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
+    // Gene - Dec, 26, 2026: live surface MethodChannel for ongoing lock-screen timer and dynamic launcher shortcuts
+    val surfaceChannel =
+      MethodChannel(
+        flutterEngine.dartExecutor.binaryMessenger,
+        "dev.genexis.activitytimer/live_surface",
+      )
+    surfaceChannel.setMethodCallHandler { call, result ->
+      when (call.method) {
+        "upsertLiveTimer" -> {
+          @Suppress("UNCHECKED_CAST")
+          val args = call.arguments as? Map<String, Any?>
+          if (args != null) {
+            LiveTimerNotificationManager.upsert(applicationContext, args)
+            result.success(true)
+          } else {
+            result.success(false)
+          }
+        }
+        "endLiveTimer" -> {
+          LiveTimerNotificationManager.cancel(applicationContext)
+          result.success(true)
+        }
+        "syncQuickActions" -> {
+          @Suppress("UNCHECKED_CAST")
+          val args = call.arguments as? Map<String, Any?>
+          syncDynamicShortcuts(args)
+          result.success(true)
+        }
+        "consumePendingLaunchAction" -> {
+          dartReady = true
+          val action = pendingLaunchAction
+          pendingLaunchAction = null
+          result.success(action)
+        }
+        else -> result.notImplemented()
+      }
+    }
+    dartReady = false
+    liveSurfaceChannel = surfaceChannel
+
     MethodChannel(
       flutterEngine.dartExecutor.binaryMessenger,
       "dev.genexis.activitytimer/platform",
@@ -362,6 +454,8 @@ class MainActivity : FlutterActivity() {
   }
 
   override fun onDestroy() {
+    dartReady = false
+    liveSurfaceChannel = null
     stopOfflineSpeech()
     try {
       tts?.shutdown()
@@ -369,5 +463,113 @@ class MainActivity : FlutterActivity() {
     tts = null
     ttsReady = false
     super.onDestroy()
+  }
+
+  // Gene - Dec, 26, 2026: parse launch action extras from launcher shortcuts and lock-screen notification intents
+  private fun extractLaunchAction(intent: Intent?): Map<String, Any>? {
+    if (intent == null) {
+      return null
+    }
+    val actionName = intent.getStringExtra(EXTRA_ACTION) ?: return null
+    val map = mutableMapOf<String, Any>("action" to actionName)
+    intent.getStringExtra(EXTRA_SESSION_TYPE)?.takeIf { it.isNotEmpty() }?.let {
+      map["sessionType"] = it
+    }
+    intent.getStringExtra(EXTRA_SESSION_ID)?.takeIf { it.isNotEmpty() }?.let {
+      map["sessionId"] = it
+    }
+    if (intent.hasExtra(EXTRA_MINUTES)) {
+      map["minutes"] = intent.getIntExtra(EXTRA_MINUTES, 5)
+    }
+    intent.getStringExtra(EXTRA_TARGET_ID)?.takeIf { it.isNotEmpty() }?.let {
+      map["id"] = it
+    }
+    intent.getStringExtra(EXTRA_TAB)?.takeIf { it.isNotEmpty() }?.let {
+      map["tab"] = it
+    }
+    intent.removeExtra(EXTRA_ACTION)
+    return map
+  }
+
+  // Gene - Dec, 26, 2026: publish dynamic app-icon launcher shortcuts (Quick 5m, Quick 15m, top routine, top brew)
+  private fun syncDynamicShortcuts(catalog: Map<String, Any?>?) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+      return
+    }
+    try {
+      val manager = getSystemService(ShortcutManager::class.java) ?: return
+      val shortcuts = mutableListOf<ShortcutInfo>()
+      val timerIcon = Icon.createWithResource(applicationContext, R.drawable.ic_stat_timer)
+
+      shortcuts.add(
+        ShortcutInfo.Builder(applicationContext, "quick_5m")
+          .setShortLabel("Quick 5m")
+          .setLongLabel("Start 5 min Timer")
+          .setIcon(timerIcon)
+          .setIntent(
+            Intent(applicationContext, MainActivity::class.java).apply {
+              action = Intent.ACTION_VIEW
+              putExtra(EXTRA_ACTION, "quick_timer")
+              putExtra(EXTRA_MINUTES, 5)
+            },
+          )
+          .build(),
+      )
+
+      shortcuts.add(
+        ShortcutInfo.Builder(applicationContext, "quick_15m")
+          .setShortLabel("Quick 15m")
+          .setLongLabel("Start 15 min Timer")
+          .setIcon(timerIcon)
+          .setIntent(
+            Intent(applicationContext, MainActivity::class.java).apply {
+              action = Intent.ACTION_VIEW
+              putExtra(EXTRA_ACTION, "quick_timer")
+              putExtra(EXTRA_MINUTES, 15)
+            },
+          )
+          .build(),
+      )
+
+      val routineId = catalog?.get("topRoutineId") as? String
+      val routineName = (catalog?.get("topRoutineName") as? String)?.trim()
+      if (!routineId.isNullOrEmpty() && !routineName.isNullOrEmpty()) {
+        shortcuts.add(
+          ShortcutInfo.Builder(applicationContext, "top_routine")
+            .setShortLabel(routineName.take(20))
+            .setLongLabel("Open $routineName")
+            .setIcon(timerIcon)
+            .setIntent(
+              Intent(applicationContext, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_ACTION, "open_routine")
+                putExtra(EXTRA_TARGET_ID, routineId)
+              },
+            )
+            .build(),
+        )
+      }
+
+      val brewId = catalog?.get("topBrewId") as? String
+      val brewName = (catalog?.get("topBrewName") as? String)?.trim()
+      if (!brewId.isNullOrEmpty() && !brewName.isNullOrEmpty()) {
+        shortcuts.add(
+          ShortcutInfo.Builder(applicationContext, "top_brew")
+            .setShortLabel(brewName.take(20))
+            .setLongLabel("Brew $brewName")
+            .setIcon(timerIcon)
+            .setIntent(
+              Intent(applicationContext, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_ACTION, "open_brew")
+                putExtra(EXTRA_TARGET_ID, brewId)
+              },
+            )
+            .build(),
+        )
+      }
+
+      manager.dynamicShortcuts = shortcuts.take(manager.maxShortcutCountPerActivity.coerceAtMost(4))
+    } catch (_: Throwable) {}
   }
 }

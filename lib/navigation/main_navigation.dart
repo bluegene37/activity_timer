@@ -8,6 +8,8 @@ import 'package:signals/signals_flutter.dart';
 
 import '../controllers/activity_list_controller.dart';
 import '../controllers/activity_run_controller.dart';
+// Gene - Dec, 26, 2026: import AppController to observe selectedTab changes from OS shortcuts/Siri
+import '../controllers/app_controller.dart';
 import '../controllers/brew_controller.dart';
 import '../controllers/brew_run_controller.dart';
 import '../controllers/interval_run_controller.dart';
@@ -40,6 +42,8 @@ class MainNavigation extends StatefulWidget {
 class _MainNavigationState extends State<MainNavigation>
     with WidgetsBindingObserver {
   int _currentIndex = 0;
+  // Gene - Dec, 26, 2026: keep selected tab synced with AppController.selectedTab for OS shortcuts
+  EffectCleanup? _tabSyncCleanup;
 
   // Gene - Nov, 22, 2026: Track app foreground state in LocalNotificationAlarmScheduler and flush/suppress Android OS alarms across lifecycle transitions.
   // @override
@@ -111,10 +115,30 @@ class _MainNavigationState extends State<MainNavigation>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(LocalNotificationAlarmScheduler.onAppForegrounded());
+    if (locator.isRegistered<AppController>()) {
+      final appController = locator<AppController>();
+      _currentIndex = appController.selectedTab.value.clamp(
+        0,
+        _screens.length - 1,
+      );
+      _tabSyncCleanup = effect(() {
+        final next = appController.selectedTab.value.clamp(
+          0,
+          _screens.length - 1,
+        );
+        if (mounted && _currentIndex != next) {
+          setState(() {
+            _currentIndex = next;
+          });
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _tabSyncCleanup?.call();
+    _tabSyncCleanup = null;
     LocalNotificationAlarmScheduler.setAppInForeground(false);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -175,6 +199,9 @@ class _MainNavigationState extends State<MainNavigation>
       setState(() {
         _currentIndex = index;
       });
+      if (locator.isRegistered<AppController>()) {
+        locator<AppController>().selectedTab.value = index;
+      }
     }
   }
 

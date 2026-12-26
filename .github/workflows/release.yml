@@ -623,6 +623,27 @@ jobs:
           EOF
           echo "Generated ios/ExportOptions.plist"
 
+      # Gene - Dec, 26, 2026: wire optional Live Activity profile into ExportOptions or strip extension so CI stays green
+      - name: Sync iOS Live Activity Extension Signing
+        env:
+          LIVE_ACTIVITY_PROFILE_BASE64: ${{ secrets.BUILD_LIVE_ACTIVITY_PROVISION_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$LIVE_ACTIVITY_PROFILE_BASE64" ]; then
+            LA_PP_TEMP="$RUNNER_TEMP/live_activity.mobileprovision"
+            echo "$LIVE_ACTIVITY_PROFILE_BASE64" | base64 --decode > "$LA_PP_TEMP"
+            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+            LA_UUID=$(security cms -D -i "$LA_PP_TEMP" | plutil -extract UUID raw -)
+            cp "$LA_PP_TEMP" ~/Library/MobileDevice/Provisioning\ Profiles/"$LA_UUID.mobileprovision"
+            python3 scripts/ios_sync_live_activity_extension.py \
+              --pbxproj ios/Runner.xcodeproj/project.pbxproj \
+              --export-options ios/ExportOptions.plist \
+              --profile "$LA_PP_TEMP"
+          else
+            python3 scripts/ios_sync_live_activity_extension.py \
+              --pbxproj ios/Runner.xcodeproj/project.pbxproj \
+              --export-options ios/ExportOptions.plist
+          fi
+
       # Gene - Dec, 6, 2026: use resolved iOS version from App Store Connect check when building archive
       # - name: Build iOS Archive (unsigned)
       #   run: |

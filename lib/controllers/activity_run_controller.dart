@@ -14,6 +14,8 @@ import '../models/settings.dart';
 import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 import '../services/database_service.dart';
+// Gene - Dec, 26, 2026: notify OS live surfaces when a running deadline shifts via +1m/snooze
+import '../services/live_surface_service.dart';
 import '../services/ui_messenger.dart';
 // Gene - Dec, 26, 2026: import VoiceCoach for offline spoken coaching cues
 import '../services/voice_coach.dart';
@@ -525,6 +527,7 @@ class ActivityRunController {
     if (!isPreparing.value && remainingMs.value > currentDurationMs / 2) {
       _halfwayCuePlayed = false;
     }
+    LiveSurfaceCoordinator().notifyDeadlineChanged();
     unawaited(_persistSession());
   }
 
@@ -1228,6 +1231,7 @@ class ActivityRunController {
     _lastHapticSecond = -1;
     _halfwayCuePlayed = true;
     start();
+    LiveSurfaceCoordinator().notifyDeadlineChanged();
   }
 
   void toggleMute() {

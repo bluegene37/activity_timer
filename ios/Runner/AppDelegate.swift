@@ -51,7 +51,35 @@ import flutter_local_notifications
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self
     }
+    // Gene - Dec, 26, 2026: capture cold-start quick action or Live Activity URL tap
+    if let shortcutItem = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem {
+      _ = LiveSurfaceBridge.shared.handleShortcutItem(shortcutItem)
+    }
+    if let launchUrl = launchOptions?[.url] as? URL {
+      _ = LiveSurfaceBridge.shared.handleIncomingUrl(launchUrl)
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // Gene - Dec, 26, 2026: route Live Activity taps (activitytimer://) and Home Screen Quick Actions
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    if LiveSurfaceBridge.shared.handleIncomingUrl(url) {
+      return true
+    }
+    return super.application(app, open: url, options: options)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    performActionFor shortcutItem: UIApplicationShortcutItem,
+    completionHandler: @escaping (Bool) -> Void
+  ) {
+    let handled = LiveSurfaceBridge.shared.handleShortcutItem(shortcutItem)
+    completionHandler(handled)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -62,6 +90,8 @@ import flutter_local_notifications
       UNUserNotificationCenter.current().delegate = self
     }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // Gene - Dec, 26, 2026: attach LiveSurfaceBridge for ActivityKit, Quick Actions, and Siri AppIntents
+    LiveSurfaceBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
 
     let channel = FlutterMethodChannel(
       name: "dev.genexis.activitytimer/platform",

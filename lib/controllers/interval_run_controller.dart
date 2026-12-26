@@ -17,6 +17,8 @@ import '../services/cue_player.dart';
 import '../services/database_service.dart';
 // Gene - Nov, 14, 2026: Added IntervalSessionService import to disarm interval timers on schedule completion and re-arm on reset/snooze.
 import '../services/interval_session_service.dart';
+// Gene - Dec, 26, 2026: notify OS live surfaces when snooze shifts next alarm
+import '../services/live_surface_service.dart';
 // Gene - Dec, 26, 2026: import VoiceCoach for offline spoken interval announcements
 import '../services/voice_coach.dart';
 // Gene - Nov, 22, 2026: Use WakelockCoordinator so ending/pausing one session does not drop wakelock for other active sessions.
@@ -1378,6 +1380,7 @@ class IntervalRunController {
       unawaited(IntervalSessionService().persistActiveSession());
     }
     unawaited(_syncBackgroundAlarms());
+    LiveSurfaceCoordinator().notifyDeadlineChanged();
   }
 
   void snooze(Duration duration) {
@@ -1405,6 +1408,7 @@ class IntervalRunController {
       unawaited(IntervalSessionService().persistActiveSession());
     }
     unawaited(_syncBackgroundAlarms());
+    LiveSurfaceCoordinator().notifyDeadlineChanged();
   }
 
   void _logSessionCompletion() {
