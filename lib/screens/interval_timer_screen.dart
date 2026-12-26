@@ -112,89 +112,128 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
     final timeFormat = DateFormat('h:mm:ss a');
     final timeFormatShort = DateFormat('h:mm a');
 
-    return SignalBuilder(
-      builder:
-          (_) => Scaffold(
-            backgroundColor: theme.scaffoldBackgroundColor,
-            appBar: AppBar(
-              title: Text(widget.timer.name),
-              centerTitle: true,
-              // Popping minimizes: a running schedule keeps ticking in the
-              // session service and the floating chip brings it back.
-              leading: IconButton(
-                icon: Icon(
-                  CupertinoIcons.chevron_down,
-                  color: colorScheme.onSurface,
-                  size: 22,
-                ),
-                tooltip: 'Minimize',
-                onPressed: () => Navigator.pop(context),
-              ),
-              actions: [
-                // Gene - Nov, 22, 2026: Route mute button through AppController when registered so SettingsScreen and background notifications update immediately.
-                // // Sound toggle button
-                // IconButton(
-                //   icon: Icon(
-                //     _settings.soundEnabled
-                //         ? CupertinoIcons.speaker_2_fill
-                //         : CupertinoIcons.speaker_slash_fill,
-                //     color:
-                //         _settings.soundEnabled
-                //             ? colorScheme.primary
-                //             : colorScheme.onSurfaceVariant,
-                //     size: 20,
-                //   ),
-                //   onPressed: () async {
-                //     unawaited(HapticFeedback.selectionClick());
-                //     final bool newValue = !_settings.soundEnabled;
-                //     await _settings.setSoundEnabled(newValue);
-                //     setState(() {});
-                //   },
-                //   tooltip:
-                //       _settings.soundEnabled ? 'Mute sound' : 'Enable sound',
-                // ),
-                // Gene - Dec, 21, 2026: mute only this interval schedule instead of global sound settings
-                // IconButton(
-                //   icon: Icon(
-                //     (locator.isRegistered<AppController>()
-                //             ? locator<AppController>().soundEnabled.value
-                //             : _settings.soundEnabled)
-                //         ? CupertinoIcons.speaker_2_fill
-                //         : CupertinoIcons.speaker_slash_fill,
-                //     color:
-                //         (locator.isRegistered<AppController>()
-                //                 ? locator<AppController>().soundEnabled.value
-                //                 : _settings.soundEnabled)
-                //             ? colorScheme.primary
-                //             : colorScheme.onSurfaceVariant,
-                //     size: 20,
-                //   ),
-                //   onPressed: () async {
-                //     unawaited(HapticFeedback.selectionClick());
-                //     final hasApp = locator.isRegistered<AppController>();
-                //     final current =
-                //         hasApp
-                //             ? locator<AppController>().soundEnabled.value
-                //             : _settings.soundEnabled;
-                //     final next = !current;
-                //     if (hasApp) {
-                //       await locator<AppController>().setSoundEnabled(next);
-                //     } else {
-                //       await _settings.setSoundEnabled(next);
-                //     }
-                //     if (mounted) {
-                //       setState(() {});
-                //     }
-                //   },
-                //   tooltip:
-                //       (locator.isRegistered<AppController>()
-                //               ? locator<AppController>().soundEnabled.value
-                //               : _settings.soundEnabled)
-                //           ? 'Mute sound'
-                //           : 'Enable sound',
-                // ),
-                // Gene - Dec, 26, 2026: per-session offline voice coaching toggle beside mute
-                IconButton(
+    // Gene - Dec, 26, 2026: keep Scaffold and AppBar outside the 1s clock tick; isolate currentTime reads to inner SignalBuilders
+    // return SignalBuilder(
+    //   builder:
+    //       (_) => Scaffold(
+    //         backgroundColor: theme.scaffoldBackgroundColor,
+    //         appBar: AppBar(
+    //           title: Text(widget.timer.name),
+    //           centerTitle: true,
+    //           leading: IconButton(
+    //             icon: Icon(
+    //               CupertinoIcons.chevron_down,
+    //               color: colorScheme.onSurface,
+    //               size: 22,
+    //             ),
+    //             tooltip: 'Minimize',
+    //             onPressed: () => Navigator.pop(context),
+    //           ),
+    //           actions: [
+    //             IconButton(
+    //               icon: Icon(
+    //                 _c.isVoiceEnabled.value
+    //                     ? Icons.record_voice_over
+    //                     : Icons.voice_over_off,
+    //                 color:
+    //                     _c.isVoiceEnabled.value
+    //                         ? AppTheme.readableAccent(
+    //                           colorScheme.primary,
+    //                           isDark: theme.brightness == Brightness.dark,
+    //                         )
+    //                         : colorScheme.onSurfaceVariant,
+    //                 size: 20,
+    //               ),
+    //               onPressed: () {
+    //                 unawaited(HapticFeedback.selectionClick());
+    //                 _c.toggleVoice();
+    //               },
+    //               tooltip:
+    //                   _c.isVoiceEnabled.value
+    //                       ? 'Disable voice coaching'
+    //                       : 'Enable voice coaching',
+    //             ),
+    //             IconButton(
+    //               icon: Icon(
+    //                 _c.isMuted.value
+    //                     ? CupertinoIcons.speaker_slash_fill
+    //                     : CupertinoIcons.speaker_2_fill,
+    //                 color:
+    //                     _c.isMuted.value
+    //                         ? colorScheme.onSurfaceVariant
+    //                         : AppTheme.readableAccent(
+    //                           colorScheme.primary,
+    //                           isDark: theme.brightness == Brightness.dark,
+    //                         ),
+    //                 size: 20,
+    //               ),
+    //               onPressed: () {
+    //                 unawaited(HapticFeedback.selectionClick());
+    //                 _c.toggleMute();
+    //               },
+    //               tooltip: _c.isMuted.value ? 'Enable sound' : 'Mute sound',
+    //             ),
+    //             IconButton(
+    //               icon: Icon(
+    //                 CupertinoIcons.xmark,
+    //                 color: colorScheme.onSurface,
+    //                 size: 20,
+    //               ),
+    //               tooltip: 'End timer',
+    //               onPressed: () {
+    //                 if (_c.isCompleted.value) {
+    //                   Navigator.pop(context);
+    //                 } else {
+    //                   _confirmExit();
+    //                 }
+    //               },
+    //             ),
+    //             const SizedBox(width: 4),
+    //           ],
+    //         ),
+    //         body: VisualPulseOverlay(
+    //           pulseCue: _c.pulseCue.value,
+    //           color: colorScheme.primary,
+    //           enabled:
+    //               locator.isRegistered<AppController>()
+    //                   ? locator<AppController>().visualPulseEnabled.value
+    //                   : AppSettings().visualPulseEnabled,
+    //           child:
+    //               _c.isCompleted.value
+    //                   ? _buildCompletedView(
+    //                     textTheme,
+    //                     colorScheme,
+    //                     timeFormatShort,
+    //                   )
+    //                   : _buildRunningView(
+    //                     textTheme,
+    //                     colorScheme,
+    //                     timeFormat,
+    //                     timeFormatShort,
+    //                   ),
+    //         ),
+    //       ),
+    // );
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      appBar: AppBar(
+        title: Text(widget.timer.name),
+        centerTitle: true,
+        // Popping minimizes: a running schedule keeps ticking in the
+        // session service and the floating chip brings it back.
+        leading: IconButton(
+          icon: Icon(
+            CupertinoIcons.chevron_down,
+            color: colorScheme.onSurface,
+            size: 22,
+          ),
+          tooltip: 'Minimize',
+          onPressed: () => Navigator.pop(context),
+        ),
+        actions: [
+          SignalBuilder(
+            builder:
+                (_) => IconButton(
                   icon: Icon(
                     _c.isVoiceEnabled.value
                         ? Icons.record_voice_over
@@ -217,7 +256,10 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                           ? 'Disable voice coaching'
                           : 'Enable voice coaching',
                 ),
-                IconButton(
+          ),
+          SignalBuilder(
+            builder:
+                (_) => IconButton(
                   icon: Icon(
                     _c.isMuted.value
                         ? CupertinoIcons.speaker_slash_fill
@@ -237,39 +279,28 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                   },
                   tooltip: _c.isMuted.value ? 'Enable sound' : 'Mute sound',
                 ),
-                IconButton(
-                  icon: Icon(
-                    CupertinoIcons.xmark,
-                    color: colorScheme.onSurface,
-                    size: 20,
-                  ),
-                  tooltip: 'End timer',
-                  onPressed: () {
-                    if (_c.isCompleted.value) {
-                      Navigator.pop(context);
-                    } else {
-                      _confirmExit();
-                    }
-                  },
-                ),
-                const SizedBox(width: 4),
-              ],
+          ),
+          IconButton(
+            icon: Icon(
+              CupertinoIcons.xmark,
+              color: colorScheme.onSurface,
+              size: 20,
             ),
-            // Gene - Dec, 26, 2026: wrap interval body in VisualPulseOverlay for transition pulses
-            // body:
-            //     _c.isCompleted.value
-            //         ? _buildCompletedView(
-            //           textTheme,
-            //           colorScheme,
-            //           timeFormatShort,
-            //         )
-            //         : _buildRunningView(
-            //           textTheme,
-            //           colorScheme,
-            //           timeFormat,
-            //           timeFormatShort,
-            //         ),
-            body: VisualPulseOverlay(
+            tooltip: 'End timer',
+            onPressed: () {
+              if (_c.isCompleted.value) {
+                Navigator.pop(context);
+              } else {
+                _confirmExit();
+              }
+            },
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: SignalBuilder(
+        builder:
+            (_) => VisualPulseOverlay(
               pulseCue: _c.pulseCue.value,
               color: colorScheme.primary,
               enabled:
@@ -290,7 +321,7 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                         timeFormatShort,
                       ),
             ),
-          ),
+      ),
     );
   }
 
@@ -321,36 +352,16 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
     // double progress =
     //     totalSeconds > 0 ? 1.0 - (remainingSeconds / totalSeconds) : 0.0;
     // progress = progress.clamp(0.0, 1.0);
-    final currentTime = _c.currentTime.value;
+    // Gene - Dec, 26, 2026: hoist only discrete signals here; read currentTime inside tight inner SignalBuilders
     final nextAlarmTime = _c.nextAlarmTime.value;
     final segmentStartTime = _c.segmentStartTime.value;
     final currentAlarmIndex = _c.currentAlarmIndex.value;
     final isRunning = _c.isRunning.value;
-    // Gene - Dec, 23, 2026: read clamped frozen countdown so pause stops ticking and never wraps negative
-    // final timeDifference = nextAlarmTime.difference(currentTime);
     final _ = _c.pausedAt.value;
-    final timeDifference = _c.untilNextAlarm;
-    final hours = timeDifference.inHours;
-    final minutes = timeDifference.inMinutes % 60;
-    final seconds = timeDifference.inSeconds % 60;
-
     final totalSegmentMs = math.max(
       0,
       nextAlarmTime.difference(segmentStartTime).inMilliseconds,
     );
-    final remainingMs = math.max(0, timeDifference.inMilliseconds);
-    final double progress = _c.currentSegmentProgress;
-    final double? minuteSweepProgress =
-        totalSegmentMs >= 120000
-            ? (() {
-              if (remainingMs <= 0) return 1.0;
-              final remMod = remainingMs % 60000;
-              if (remMod == 0) {
-                return remainingMs < totalSegmentMs ? 1.0 : 0.0;
-              }
-              return (60000 - remMod) / 60000.0;
-            })()
-            : null;
 
     // Gene - Nov, 14, 2026: Make IntervalTimerScreen responsive with dynamic ring sizing, scalable timeline cards, contrast-safe Play/Pause FAB, control tooltips, and Semantics(liveRegion: true).
     // return SafeArea(
@@ -722,13 +733,16 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          // timeFormat.format(_c.currentTime.value),
-                          timeFormat.format(currentTime),
-                          style: textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.4,
-                          ),
+                        // Gene - Dec, 26, 2026: isolate wall-clock readout to its own SignalBuilder
+                        SignalBuilder(
+                          builder:
+                              (_) => Text(
+                                timeFormat.format(_c.currentTime.value),
+                                style: textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
                         ),
                         const SizedBox(height: 12),
                         Semantics(
@@ -832,84 +846,89 @@ class _IntervalTimerScreenState extends State<IntervalTimerScreen> {
                     ),
                   ),
 
-                  // Next alarm countdown inside GlowingTimerRing
+                  // Next alarm countdown inside GlowingTimerRing (clock-only inner SignalBuilder)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Center(
-                      // Gene - Nov, 16, 2026: Pass secondaryProgress 60s pace ring and extra inner clearance padding for multi-minute / 1h+ timers.
-                      // child: GlowingTimerRing(
-                      //   progress: progress,
-                      //   color: _getTimerColor(progress, colorScheme),
-                      //   backgroundColor: colorScheme.onSurface.withValues(
-                      //     alpha: 0.08,
-                      //   ),
-                      //   size: ringSize,
-                      //   strokeWidth: strokeWidth,
-                      //   child: Padding(
-                      //     padding: EdgeInsets.symmetric(
-                      //       horizontal: strokeWidth + 12,
-                      //     ),
-                      child: GlowingTimerRing(
-                        progress: progress,
-                        secondaryProgress: minuteSweepProgress,
-                        // Gene - Dec, 23, 2026: dim ring orange while paused
-                        // color: _getTimerColor(progress, colorScheme),
-                        color:
-                            isRunning
-                                ? _getTimerColor(progress, colorScheme)
-                                : AppTheme.iosOrange.withValues(alpha: 0.65),
-                        backgroundColor: colorScheme.onSurface.withValues(
-                          alpha: 0.08,
-                        ),
-                        size: ringSize,
-                        strokeWidth: strokeWidth,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal:
-                                strokeWidth +
-                                (minuteSweepProgress != null ? 20 : 12),
-                          ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${hours > 0 ? '${hours.toString()}:' : ''}${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}',
-                                  style: TextStyle(
-                                    fontSize: hours > 0 ? 46 : 60,
-                                    fontWeight: FontWeight.w900,
-                                    color: colorScheme.onSurface,
-                                    letterSpacing: -1.5,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                // Gene - Dec, 23, 2026: show paused label inside the ring instead of till next alarm
-                                // Text(
-                                //   'till next alarm',
-                                //   style: textTheme.titleSmall?.copyWith(
-                                //     color: colorScheme.onSurfaceVariant,
-                                //     fontWeight: FontWeight.w500,
-                                //   ),
-                                // ),
-                                Text(
-                                  isRunning
-                                      ? 'till next alarm'
-                                      : 'alarms paused',
-                                  style: textTheme.titleSmall?.copyWith(
-                                    color:
-                                        isRunning
-                                            ? colorScheme.onSurfaceVariant
-                                            : readablePaused,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
+                      child: SignalBuilder(
+                        builder: (_) {
+                          final timeDifference = _c.untilNextAlarm;
+                          final hours = timeDifference.inHours;
+                          final minutes = timeDifference.inMinutes % 60;
+                          final seconds = timeDifference.inSeconds % 60;
+                          final remainingMs = math.max(
+                            0,
+                            timeDifference.inMilliseconds,
+                          );
+                          final progress = _c.currentSegmentProgress;
+                          final double? minuteSweepProgress =
+                              totalSegmentMs >= 120000
+                                  ? (() {
+                                    if (remainingMs <= 0) return 1.0;
+                                    final remMod = remainingMs % 60000;
+                                    if (remMod == 0) {
+                                      return remainingMs < totalSegmentMs
+                                          ? 1.0
+                                          : 0.0;
+                                    }
+                                    return (60000 - remMod) / 60000.0;
+                                  })()
+                                  : null;
+                          return GlowingTimerRing(
+                            progress: progress,
+                            secondaryProgress: minuteSweepProgress,
+                            color:
+                                isRunning
+                                    ? _getTimerColor(progress, colorScheme)
+                                    : AppTheme.iosOrange.withValues(
+                                      alpha: 0.65,
+                                    ),
+                            backgroundColor: colorScheme.onSurface.withValues(
+                              alpha: 0.08,
                             ),
-                          ),
-                        ),
+                            size: ringSize,
+                            strokeWidth: strokeWidth,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal:
+                                    strokeWidth +
+                                    (minuteSweepProgress != null ? 20 : 12),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${hours > 0 ? '${hours.toString()}:' : ''}${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}',
+                                      style: TextStyle(
+                                        fontSize: hours > 0 ? 46 : 60,
+                                        fontWeight: FontWeight.w900,
+                                        color: colorScheme.onSurface,
+                                        letterSpacing: -1.5,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      isRunning
+                                          ? 'till next alarm'
+                                          : 'alarms paused',
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color:
+                                            isRunning
+                                                ? colorScheme.onSurfaceVariant
+                                                : readablePaused,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),

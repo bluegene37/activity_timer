@@ -12,6 +12,8 @@ import '../services/alarm_scheduler.dart';
 import '../services/cue_player.dart';
 // Gene - Nov, 7, 2026: Added DatabaseService import for active brew session persistence.
 import '../services/database_service.dart';
+// Gene - Dec, 26, 2026: adopt shared SessionTicker, PulseCueEmitter, and SafeHistoryLogger
+import '../services/timer_engine_primitives.dart';
 // Gene - Dec, 26, 2026: import VoiceCoach for offline spoken brew cues
 import '../services/voice_coach.dart';
 // Gene - Nov, 22, 2026: Use WakelockCoordinator so ending/pausing a brew never disables screen wakelock while another session runs.
@@ -83,6 +85,7 @@ class BrewRunController {
   final VoiceCoach _voiceCoach;
   final DateTime Function() _now;
   final Future<void> Function(SessionHistory) _logHistory;
+  late final SafeHistoryLogger _safeHistory = SafeHistoryLogger(_logHistory);
   final Future<void> Function(BrewRecipe) _saveRecipe;
 
   final stepIndex = signal(0);
@@ -91,24 +94,28 @@ class BrewRunController {
   final isFinished = signal(false);
   // Gene - Dec, 21, 2026: per-session mute toggle, pour-end cue flag, and close guard
   final isMuted = signal(false);
-  // Gene - Dec, 26, 2026: per-session voice toggle, pulse cue, live scaling overrides, and actual drawdown seconds
+  // Gene - Dec, 26, 2026: per-session voice toggle, shared pulse emitter, live scaling overrides, and actual drawdown seconds
   final isVoiceEnabled = signal<bool>(AppSettings().voiceCoachingEnabled);
-  final pulseCue = signal<PulseCue?>(null);
+  final _pulseEmitter = PulseCueEmitter();
+  // final pulseCue = signal<PulseCue?>(null);
+  Signal<PulseCue?> get pulseCue => _pulseEmitter.cue;
   late final activeDoseGrams = signal<double>(recipe.doseGrams);
   late final activeRatio = signal<double>(recipe.ratio);
   final actualTotalSeconds = signal<int?>(null);
 
-  Timer? _ticker;
+  // Timer? _ticker;
+  final _ticker = SessionTicker();
   Timer? _speechDelayTimer;
   DateTime? _stepStartedAt;
   int _carriedMs = 0;
-  int _pulseSeq = 0;
+  // int _pulseSeq = 0;
   bool _pourWindowCuePlayed = false;
   bool _isClosed = false;
 
-  void _emitPulse(PulseKind kind) {
-    pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
-  }
+  // void _emitPulse(PulseKind kind) {
+  //   pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
+  // }
+  void _emitPulse(PulseKind kind) => _pulseEmitter.emit(kind);
 
   void _cancelPendingSpeech() {
     _speechDelayTimer?.cancel();
@@ -426,16 +433,15 @@ class BrewRunController {
   //   }
   // }
   void suspendTickerForBackground() {
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
   }
 
   // Gene - Dec, 21, 2026: allow catching up a missed cue when resume cancelled an unfired OS alarm
   void syncWithClock({bool playCueOnCatchUp = false}) {
     if (isRunning.value && !isFinished.value) {
       _tick(playCue: playCueOnCatchUp);
-      if (isRunning.value && !isFinished.value && _ticker == null) {
-        _ticker = Timer.periodic(tickInterval, (_) => _tick());
+      if (isRunning.value && !isFinished.value && !_ticker.isActive) {
+        _ticker.start(tickInterval, _tick);
       }
     }
   }
@@ -474,8 +480,7 @@ class BrewRunController {
     }
     final isFreshStart = stepIndex.value == 0 && elapsedInStepMs.value == 0;
     _stepStartedAt = _now();
-    _ticker?.cancel();
-    _ticker = Timer.periodic(tickInterval, (_) => _tick());
+    _ticker.start(tickInterval, _tick);
     unawaited(WakelockPlus.enable());
     isRunning.value = true;
     if (isFreshStart) {
@@ -618,8 +623,7 @@ class BrewRunController {
       _carriedMs = elapsedInStepMs.value;
     }
     _stepStartedAt = null;
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     // Gene - Dec, 26, 2026: cancel active or queued speech on pause
     _cancelPendingSpeech();
     isRunning.value = false;
@@ -629,8 +633,7 @@ class BrewRunController {
   }
 
   void reset() {
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     // Gene - Dec, 26, 2026: cancel active or queued speech on reset
     _cancelPendingSpeech();
     _stepStartedAt = null;
@@ -772,8 +775,7 @@ class BrewRunController {
   }
 
   void _finish({int? actualSecondsOverride}) {
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     _stepStartedAt = null;
     if (actualSecondsOverride == null) {
       elapsedInStepMs.value = currentStep.seconds * 1000;
@@ -789,24 +791,38 @@ class BrewRunController {
     unawaited(DatabaseService().clearActiveBrewSession());
   }
 
+  // Gene - Dec, 26, 2026: delegate completion history logging to SafeHistoryLogger
+  // void _logSessionCompletion({int? durationSeconds}) {
+  //   final totalSeconds =
+  //       durationSeconds ??
+  //       recipe.steps.fold<int>(0, (sum, step) => sum + step.seconds);
+  //   try {
+  //     unawaited(
+  //       _logHistory(
+  //         SessionHistory(
+  //           title: recipe.name,
+  //           totalDurationInSeconds: totalSeconds > 0 ? totalSeconds : 1,
+  //           itemCount: recipe.steps.length,
+  //           loopCount: 0,
+  //           sessionType: 'brew',
+  //         ),
+  //       ).catchError((_) {}),
+  //     );
+  //   } catch (_) {}
+  // }
   void _logSessionCompletion({int? durationSeconds}) {
     final totalSeconds =
         durationSeconds ??
         recipe.steps.fold<int>(0, (sum, step) => sum + step.seconds);
-    try {
-      // Gene - Dec, 21, 2026: swallow async history errors so uninitialized storage never throws in _finish
-      unawaited(
-        _logHistory(
-          SessionHistory(
-            title: recipe.name,
-            totalDurationInSeconds: totalSeconds > 0 ? totalSeconds : 1,
-            itemCount: recipe.steps.length,
-            loopCount: 0,
-            sessionType: 'brew',
-          ),
-        ).catchError((_) {}),
-      );
-    } catch (_) {}
+    _safeHistory.record(
+      SessionHistory(
+        title: recipe.name,
+        totalDurationInSeconds: totalSeconds > 0 ? totalSeconds : 1,
+        itemCount: recipe.steps.length,
+        loopCount: 0,
+        sessionType: 'brew',
+      ),
+    );
   }
 
   void restoreFromSnapshot({
@@ -851,8 +867,7 @@ class BrewRunController {
     isRunning.value = true;
     _tick(playCue: false, syncAlarms: false);
     if (!isFinished.value) {
-      _ticker?.cancel();
-      _ticker = Timer.periodic(tickInterval, (_) => _tick());
+      _ticker.start(tickInterval, _tick);
       unawaited(WakelockPlus.enable());
       unawaited(_syncBackgroundAlarms());
       unawaited(_persistSession());
@@ -861,7 +876,7 @@ class BrewRunController {
 
   void onClose() {
     _isClosed = true;
-    _ticker?.cancel();
+    _ticker.stop();
     // Gene - Dec, 26, 2026: stop and dispose voice coach on close
     _speechDelayTimer?.cancel();
     _speechDelayTimer = null;

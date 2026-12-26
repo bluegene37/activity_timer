@@ -347,12 +347,20 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
       );
     }
 
+    // Gene - Dec, 26, 2026: keep high-frequency elapsedInStepMs reads out of the outer brew body SignalBuilder
+    // final target = _controller.currentTarget;
+    // final added = _controller.currentAdded;
+    // final rate = _controller.currentRate;
+    // final next = _controller.nextStepLabel;
+    // final pacedGrams = _controller.pacedTargetGrams;
+    // final pourProgress = _controller.pourWindowProgress;
+    // final showScaler = _controller.canScale;
+    // final showFinishEarly =
+    //     _controller.isRunning.value && _controller.isOnFinalStep;
     final target = _controller.currentTarget;
     final added = _controller.currentAdded;
     final rate = _controller.currentRate;
     final next = _controller.nextStepLabel;
-    final pacedGrams = _controller.pacedTargetGrams;
-    final pourProgress = _controller.pourWindowProgress;
     final showScaler = _controller.canScale;
     final showFinishEarly =
         _controller.isRunning.value && _controller.isOnFinalStep;
@@ -514,33 +522,69 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
                     ),
                   ],
                   SizedBox(height: compact ? 14 : 24),
+                  // Gene - Dec, 26, 2026: scope pour state and live pacer bar to their own inner SignalBuilder
+                  // if (_controller.currentStep.isPour)
+                  //   Text(
+                  //     _controller.isPouring ? 'POUR' : 'WAIT',
+                  //     style: TextStyle(
+                  //       fontSize: compact ? 24 : 32,
+                  //       letterSpacing: 4,
+                  //       color:
+                  //           _controller.isPouring
+                  //               ? palette.lead
+                  //               : palette.inkSoft,
+                  //     ),
+                  //   ),
+                  // if (_controller.currentStep.isPour &&
+                  //     target != null &&
+                  //     pacedGrams != null &&
+                  //     pourProgress != null &&
+                  //     !showScaler) ...[
+                  //   SizedBox(height: compact ? 10 : 14),
+                  //   BrewPourPacerCard(
+                  //     pacedGrams: pacedGrams,
+                  //     targetGrams: target,
+                  //     progress: pourProgress,
+                  //     isPouring: _controller.isPouring,
+                  //     palette: palette,
+                  //   ),
+                  // ],
                   if (_controller.currentStep.isPour)
-                    Text(
-                      _controller.isPouring ? 'POUR' : 'WAIT',
-                      style: TextStyle(
-                        fontSize: compact ? 24 : 32,
-                        letterSpacing: 4,
-                        color:
-                            _controller.isPouring
-                                ? palette.lead
-                                : palette.inkSoft,
-                      ),
+                    SignalBuilder(
+                      builder: (_) {
+                        final isPouring = _controller.isPouring;
+                        final pacedGrams = _controller.pacedTargetGrams;
+                        final pourProgress = _controller.pourWindowProgress;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              isPouring ? 'POUR' : 'WAIT',
+                              style: TextStyle(
+                                fontSize: compact ? 24 : 32,
+                                letterSpacing: 4,
+                                color:
+                                    isPouring ? palette.lead : palette.inkSoft,
+                              ),
+                            ),
+                            if (target != null &&
+                                pacedGrams != null &&
+                                pourProgress != null &&
+                                !showScaler) ...[
+                              SizedBox(height: compact ? 10 : 14),
+                              BrewPourPacerCard(
+                                pacedGrams: pacedGrams,
+                                targetGrams: target,
+                                progress: pourProgress,
+                                isPouring: isPouring,
+                                palette: palette,
+                              ),
+                            ],
+                          ],
+                        );
+                      },
                     ),
-                  // Gene - Dec, 26, 2026: live pour pacer strip during pour steps and pre-start dose/ratio scaler
-                  if (_controller.currentStep.isPour &&
-                      target != null &&
-                      pacedGrams != null &&
-                      pourProgress != null &&
-                      !showScaler) ...[
-                    SizedBox(height: compact ? 10 : 14),
-                    BrewPourPacerCard(
-                      pacedGrams: pacedGrams,
-                      targetGrams: target,
-                      progress: pourProgress,
-                      isPouring: _controller.isPouring,
-                      palette: palette,
-                    ),
-                  ],
                   if (showScaler) ...[
                     SizedBox(height: compact ? 10 : 14),
                     BrewPreStartScalerBar(
@@ -574,20 +618,48 @@ class _BrewRunScreenState extends State<BrewRunScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 16),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _clock(_controller.stepRemaining),
-                    style: TextStyle(
-                      fontSize: compact ? 48 : 64,
-                      color: palette.ink,
-                    ),
-                  ),
-                ),
-                Text(
-                  'total ${_clock(_controller.totalElapsed)}',
-                  style: TextStyle(fontSize: 14, color: palette.inkSoft),
+                // Gene - Dec, 26, 2026: isolate 100ms brew clock updates so Start/Pause and Reset stay static
+                // FittedBox(
+                //   fit: BoxFit.scaleDown,
+                //   alignment: Alignment.centerLeft,
+                //   child: Text(
+                //     _clock(_controller.stepRemaining),
+                //     style: TextStyle(
+                //       fontSize: compact ? 48 : 64,
+                //       color: palette.ink,
+                //     ),
+                //   ),
+                // ),
+                // Text(
+                //   'total ${_clock(_controller.totalElapsed)}',
+                //   style: TextStyle(fontSize: 14, color: palette.inkSoft),
+                // ),
+                SignalBuilder(
+                  builder:
+                      (_) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _clock(_controller.stepRemaining),
+                              style: TextStyle(
+                                fontSize: compact ? 48 : 64,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'total ${_clock(_controller.totalElapsed)}',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: palette.inkSoft,
+                            ),
+                          ),
+                        ],
+                      ),
                 ),
                 SizedBox(height: compact ? 12 : 16),
                 if (next != null) ...[

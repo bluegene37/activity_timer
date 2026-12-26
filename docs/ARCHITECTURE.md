@@ -9,6 +9,8 @@ steps to add a feature without guessing.
 - [Folder map](#folder-map)
 - [The three timer subsystems](#the-three-timer-subsystems)
 - [How alarms actually work](#how-alarms-actually-work)
+- [OS live surfaces and quick actions](#os-live-surfaces-and-quick-actions)
+- [Offline portability and deep links](#offline-portability-and-deep-links)
 - [Data & persistence rules](#data--persistence-rules)
 - [Adding a feature: the playbook](#adding-a-feature-the-playbook)
 - [Testing rules that will save you hours](#testing-rules-that-will-save-you-hours)
@@ -161,18 +163,34 @@ lib/
   services/               Singletons. One responsibility each.
     database_service.dart   All Hive box access. Nothing else opens a box.
     cue_player.dart         In-app audio + haptics for every timer.
+    voice_coach.dart        Offline spoken cues via platform TTS channels.
     locator.dart            get_it registrations for the controllers.
     ui_messenger.dart       Messages and dialogs without a BuildContext.
-    alarm_scheduler.dart    OS notifications for backgrounded sessions.
+    wakelock_coordinator.dart Shared wake-lock guard across concurrent timers.
+    timer_engine_primitives.dart Shared SessionTicker, PulseCueEmitter, VisualPulseTrigger, SafeHistoryLogger.
+    alarm_scheduler.dart    Backwards-compatible OS notification facade.
+    alarm/                  Focused alarm internals:
+      alarm_models.dart       ScheduledAlarm, AlarmScheduler, NotificationPermissionStatus, NoopAlarmScheduler.
+      alarm_channel_config.dart Android v3 channel IDs, legacy cleanup, iOS Library/Sounds install, timezone setup.
+      alarm_action_journal.dart Cross-isolate notification action port and file journal.
+      alarm_permission_helper.dart Notification, exact-alarm, and full-screen intent permission checks.
+    activity_session_service.dart  Owns the one running activity routine.
     brew_session_service.dart      Owns the one running brew.
     interval_session_service.dart  Owns the one running interval schedule.
+    live_surface_service.dart      Publishes active session snapshots to iOS Live Activities and Android chronometer.
+    launch_action_router.dart      Routes quick actions, Siri intents, and activitytimer:// deep links.
+    portable_codec.dart            Versioned JSON codec and compact QR payload encoding.
+    backup_service.dart            Full offline export and merge/replace restore across all Hive boxes.
+    file_share_service.dart        Native share sheet and JSON file picker bridge.
+    stats_calculator.dart          Streaks, 7-day breakdown, and CSV export from session history.
   controllers/            Plain classes: list state and run engines.
   screens/                One file per full-page screen.
-  components/             Reusable widgets shared by 2+ screens.
+  components/             Reusable widgets shared by 2+ screens (timer ring, pulse overlay, brew pacer, QR view, stats sheet).
   navigation/             MainNavigation: the tab shell and floating chips.
   routes/                 app_routes.dart (names) + app_pages.dart (bindings).
   theme/                  app_theme.dart (iOS look) + brew_theme.dart (Coffee).
-  utils/                  Pure helpers.
+  utils/                  Pure helpers (time_format.dart, signal_scheduling.dart, qr_encoder.dart).
+scripts/                  Python CI helpers (check_coverage.py, iOS signing/release scripts) and unittest suites.
 test/                     One file per unit under test. Mirrors lib/.
 assets/sounds/            Alarm cues. Declared wholesale in pubspec.
 assets/icon/              Icon sources; launcher icons are GENERATED from these.
@@ -206,16 +224,21 @@ The screen *borrows* the controller and takes a `controller` parameter as a
 test seam. `MainNavigation` watches the service's `active` value and renders a
 floating chip whenever a session is live.
 
-All three now follow the same shape. `timer_screen.dart` used to own its
-engine inline (1,159 lines, 12 business-state fields on the `State`, and a
-`setState` that rebuilt the whole tree every 100 ms); it is now 819
-presentational lines driving `ActivityRunController`.
+All three run engines follow the same shape and compose the shared helpers in
+`lib/services/timer_engine_primitives.dart`: `SessionTicker` for periodic
+ticker lifecycle, `PulseCueEmitter` / `VisualPulseTrigger` for edge-pulse
+signals, and `SafeHistoryLogger` so history write errors never interrupt a
+finishing timer.
 
-> **Obx subscribes only to what its own closure reads.** Compute observable
-> values *inside* the `Obx(() { ... })` builder, never above it — a read in
-> the enclosing `build` leaves the widget subscribed to nothing, and the
-> clock silently freezes. This bit during the extraction and is exactly the
-> kind of bug a widget test catches and a glance does not.
+> **Keep high-frequency clock reads inside inner `SignalBuilder`s.**
+> `SignalBuilder` subscribes only to signals touched inside its own closure.
+> Never read 100 ms or 1 s clock signals (`remainingMs`, `elapsedInStepMs`,
+> `currentTime`, `pacedTargetGrams`, or `pourWindowProgress`) in a `Scaffold`
+> or body-level `SignalBuilder`. Keep those reads strictly inside tight inner
+> `SignalBuilder` widgets around the timer ring, countdown text, and progress
+> bar so the `AppBar`, step timelines, and transport buttons do 0 rebuilds on
+> intermediate ticks. `test/signal_rebuild_scope_test.dart` locks this in for
+> `TimerScreen`, `BrewRunScreen`, and `IntervalTimerScreen`.
 
 ---
 
@@ -242,7 +265,16 @@ Two audio-session decisions worth knowing before you change them:
 - `duckOthers` → music and podcasts dip for the cue instead of being stopped.
 
 **Background alarms use the routine's own cue, not the system default.**
-Each platform reaches its copy differently, and neither can read a Flutter
+`lib/services/alarm_scheduler.dart` keeps the public
+`LocalNotificationAlarmScheduler` facade and re-exports `alarm/alarm_models.dart`,
+while delegating its internals to four modules under `lib/services/alarm/`:
+
+- `alarm_models.dart`: `ScheduledAlarm`, `AlarmScheduler`, `NotificationPermissionStatus`, and `NoopAlarmScheduler`.
+- `alarm_channel_config.dart`: Android v3 notification channel IDs, legacy channel cleanup, iOS `Library/Sounds` installation, and local timezone setup.
+- `alarm_action_journal.dart`: `IsolateNameServer` port and file-backed action journal for actions tapped while the main isolate is waking up.
+- `alarm_permission_helper.dart`: notification, exact-alarm, and full-screen intent permission checks and system settings navigation.
+
+Each platform reaches its copy of a cue sound differently, and neither can read a Flutter
 asset directly:
 
 | Platform | Where the sound must live | How it is put there |
@@ -284,6 +316,49 @@ Two iOS notes worth knowing before someone proposes them:
 
 ---
 
+## OS live surfaces and quick actions
+
+Active sessions mirror their countdown to the OS lock screen through one
+platform channel (`dev.genexis.activitytimer/live_surface`) driven by
+`LiveSurfaceCoordinator` (`lib/services/live_surface_service.dart`).
+`LaunchActionRouter` (`lib/services/launch_action_router.dart`) drains pending
+native launch intents on cold start and warm resume so quick actions cannot
+race Flutter startup.
+
+- **iOS:** `ios/ActivityTimerLiveActivity/` provides a Lock Screen Live
+  Activity and Dynamic Island presentation (no Home Screen widgets), paired
+  with `LiveActivityBridge.swift` and Siri `AppIntents` (`AppShortcuts.swift`).
+  CI uses `scripts/ios_sync_live_activity_extension.py` so archive builds
+  embed the extension when `BUILD_LIVE_ACTIVITY_PROVISION_PROFILE_BASE64` is
+  present and strip it cleanly when absent.
+- **Android:** `MainActivity.kt` publishes an ongoing chronometer notification
+  (ID `99001`) with Pause/Resume, Skip, and +1m buttons routed through
+  `LiveTimerActionReceiver`, plus dynamic home-screen shortcuts via
+  `ShortcutManager` that prefer starred routines and brews.
+
+---
+
+## Offline portability and deep links
+
+All sharing, backup, and analytics stay 100% offline with zero extra pub.dev
+packages and zero camera permissions:
+
+- **Backups:** `PortableCodec` (`lib/services/portable_codec.dart`) and
+  `BackupService` (`lib/services/backup_service.dart`) serialize routines,
+  interval schedules, brew recipes, settings, history, and brew journal entries
+  into versioned JSON (`schemaVersion: 1`) with merge or replace restore.
+- **QR sharing and deep links:** `lib/utils/qr_encoder.dart` implements an
+  ISO/IEC 18004 QR code encoder in pure Dart (rendered by `QrCodeView`) for
+  compact `activitytimer://import?d=...` payloads handled by iOS URL schemes
+  and Android intent filters through `LaunchActionRouter`.
+- **Native file I/O and stats:** `FileShareService`
+  (`lib/services/file_share_service.dart`) bridges the native iOS/Android share
+  sheets and JSON file pickers. `StatsCalculator`
+  (`lib/services/stats_calculator.dart`) computes streaks, 7-day totals, and
+  CSV exports for `StatsBottomSheet`.
+
+---
+
 ## Data & persistence rules
 
 **All Hive access goes through `DatabaseService`.** No screen or controller
@@ -294,15 +369,22 @@ reordering, or reusing an id corrupts existing installs. Current allocation:
 
 | id | Type | | id | Type |
 | --- | --- | --- | --- | --- |
-| 0–4 | activity/interval/session models | | 8 | `BrewRecipe` |
-| 5 | `AlarmSound` | | 9 | `BrewStep` |
-| 6–7 | settings/theme | | 10–11 | `BrewStepKind`, `BrewMethod` |
-| 12 | `BrewLogEntry` | | 13 | `BrewTasteDirection` |
+| 0 | `AppSettings` | | 7 | `IntervalPhase` |
+| 1 | `ActivityTimer` | | 8 | `BrewRecipe` |
+| 2 | `TimerSequence` | | 9 | `BrewStep` |
+| 3 | `IntervalTimer` | | 10 | `BrewStepKind` |
+| 4 | `IntervalType` | | 11 | `BrewMethod` |
+| 5 | `AlarmSound` | | 12 | `BrewLogEntry` |
+| 6 | `SessionHistory` | | 13 | `BrewTasteDirection` |
 
 **Next free id: 14.**
 
-Adding an enum value is backwards-compatible — append with the next
-`@HiveField` index, never insert. After any model edit:
+Always append new `@HiveField(n)` indexes at the end of existing models with
+safe defaults (for example, `targetRounds` at field 9 and `isFavorite` at
+field 10 on `TimerSequence`, `isFavorite` at field 10 on `BrewRecipe`, and
+`isFavorite` at field 12 on `IntervalTimer`). Adding an enum value is
+backwards-compatible when appended with the next `@HiveField` index, never
+inserted. After any model edit:
 
 ```bash
 dart run build_runner build --delete-conflicting-outputs
@@ -331,7 +413,7 @@ written. Each heading names the MVVM role it produces.
 
 ### 1. Model first — `lib/models/`
 
-Create `tabata_preset.dart`. Pure data + computation, `@HiveType(typeId: 12)`
+Create `tabata_preset.dart`. Pure data + computation, `@HiveType(typeId: 14)`
 (take the next free id and update the table above). Then regenerate:
 
 ```bash
@@ -540,7 +622,14 @@ rather than by accident.
 | **No crash reporting** | Real gap for production. `sentry_flutter` is the usual pick and works offline-first (events queue until connectivity). Needs an account + DSN, so it is your call to make. |
 | **Android toolchain warning** | The build warns that Kotlin 2.2.20 support "will soon be dropped" (needs ≥ 2.3.20); AGP is 8.11.1. Low urgency, but do it before it becomes forced. |
 | **No release signing** | `android/app/build.gradle.kts` still signs release with the **debug** key. Must be fixed before any store upload — keystore + `key.properties`, both already gitignored. |
-| **Test coverage not enforced** | CI uploads `lcov.info` but sets no floor. Add a threshold once coverage is measured. |
+
+### CI coverage gate
+
+`.github/workflows/ci.yml` runs `flutter test --coverage` followed by
+`python3 scripts/check_coverage.py coverage/lcov.info --min-percent 78`. The
+script excludes generated `*.g.dart` and `*.freezed.dart` files, prints a
+per-folder breakdown across `lib/`, and fails CI if hand-written line coverage
+drops below 78% (measured baseline: 81.60% across 11,611 lines).
 
 ---
 

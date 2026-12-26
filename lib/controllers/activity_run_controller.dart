@@ -16,6 +16,8 @@ import '../services/cue_player.dart';
 import '../services/database_service.dart';
 // Gene - Dec, 26, 2026: notify OS live surfaces when a running deadline shifts via +1m/snooze
 import '../services/live_surface_service.dart';
+// Gene - Dec, 26, 2026: adopt shared SessionTicker, PulseCueEmitter, and SafeHistoryLogger
+import '../services/timer_engine_primitives.dart';
 import '../services/ui_messenger.dart';
 // Gene - Dec, 26, 2026: import VoiceCoach for offline spoken coaching cues
 import '../services/voice_coach.dart';
@@ -116,6 +118,8 @@ class ActivityRunController {
   final VoiceCoach _voiceCoach;
   final DateTime Function() _now;
   final Future<void> Function(SessionHistory) _logHistory;
+  // Gene - Dec, 26, 2026: delegate history logging to SafeHistoryLogger
+  late final SafeHistoryLogger _safeHistory = SafeHistoryLogger(_logHistory);
   final Future<void> Function(TimerSequence) _saveSequence;
   final Future<void> Function(Map<String, dynamic>) _saveSession;
   final Future<void> Function() _clearSession;
@@ -143,29 +147,33 @@ class ActivityRunController {
   final targetRounds = signal(1);
   // Gene - Dec, 21, 2026: per-session mute toggle and close guard for async permission checks
   final isMuted = signal(false);
-  // Gene - Dec, 26, 2026: per-session voice toggle and screen-edge pulse cue signal
+  // Gene - Dec, 26, 2026: per-session voice toggle and shared PulseCueEmitter
   final isVoiceEnabled = signal<bool>(AppSettings().voiceCoachingEnabled);
-  final pulseCue = signal<PulseCue?>(null);
+  final _pulseEmitter = PulseCueEmitter();
+  // final pulseCue = signal<PulseCue?>(null);
+  Signal<PulseCue?> get pulseCue => _pulseEmitter.cue;
 
   /// Milliseconds left in the current step. Driven by the ticker so the
   /// screen can observe it without rebuilding on anything else.
   final remainingMs = signal(0);
 
-  Timer? _ticker;
+  // Timer? _ticker;
+  final _ticker = SessionTicker();
   Timer? _speechDelayTimer;
   DateTime? _deadline;
   int _prepDurationMs = 0;
   // Gene - Nov, 16, 2026: Track expanded duration of the active step when extended or snoozed so progress never clamps to 0.0.
   int _activeStepDurationMs = 0;
   int _lastHapticSecond = -1;
-  int _pulseSeq = 0;
+  // int _pulseSeq = 0;
   // Gene - Nov, 8, 2026: Track whether the 50% halfway cue has fired for the current step.
   bool _halfwayCuePlayed = false;
   bool _isClosed = false;
 
-  void _emitPulse(PulseKind kind) {
-    pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
-  }
+  // void _emitPulse(PulseKind kind) {
+  //   pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
+  // }
+  void _emitPulse(PulseKind kind) => _pulseEmitter.emit(kind);
 
   void _cancelPendingSpeech() {
     _speechDelayTimer?.cancel();
@@ -362,16 +370,15 @@ class ActivityRunController {
 
   // Gene - Nov, 8, 2026: Suspend the in-app periodic ticker when backgrounded so it never races and cancels OS notifications as they fire, and resume it cleanly in syncWithClock without re-playing already-fired cues.
   void suspendTickerForBackground() {
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
   }
 
   // Gene - Dec, 21, 2026: allow playing a missed cue when resume cancelled an unfired OS alarm
   void syncWithClock({bool playCueOnCatchUp = false}) {
     if (isRunning.value && !isCompleted.value) {
       _tick(playCue: playCueOnCatchUp);
-      if (isRunning.value && !isCompleted.value && _ticker == null) {
-        _ticker = Timer.periodic(tickInterval, (_) => _tick());
+      if (isRunning.value && !isCompleted.value && !_ticker.isActive) {
+        _ticker.start(tickInterval, _tick);
       }
     }
   }
@@ -442,8 +449,7 @@ class ActivityRunController {
         loopCount.value == 0 &&
         remainingMs.value == currentDurationMs;
     _deadline = _now().add(Duration(milliseconds: remainingMs.value));
-    _ticker?.cancel();
-    _ticker = Timer.periodic(tickInterval, (_) => _tick());
+    _ticker.start(tickInterval, _tick);
     unawaited(WakelockPlus.enable());
     isRunning.value = true;
     if (isFreshStepZero) {
@@ -471,8 +477,7 @@ class ActivityRunController {
   // }
   void pause() {
     remainingMs.value = math.max(0, remainingMsNow);
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     _cancelPendingSpeech();
     isRunning.value = false;
     unawaited(WakelockCoordinator.releaseIfIdle());
@@ -1043,11 +1048,10 @@ class ActivityRunController {
         loopEnabled.value ||
         isFiniteRounds) {
       final wasRunning = isRunning.value;
-      _ticker?.cancel();
-      _ticker = null;
+      _ticker.stop();
       advance();
       if (wasRunning && !isCompleted.value) {
-        _ticker = Timer.periodic(tickInterval, (_) => _tick());
+        _ticker.start(tickInterval, _tick);
         unawaited(WakelockPlus.enable());
         isRunning.value = true;
       } else if (!isCompleted.value) {
@@ -1066,8 +1070,7 @@ class ActivityRunController {
     // Gene - Dec, 26, 2026: stop stale speech before stepping backward
     _cancelPendingSpeech();
     final wasRunning = isRunning.value;
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     currentIndex.value -= 1;
     _activeStepDurationMs = 0;
     remainingMs.value = currentDurationMs;
@@ -1139,8 +1142,7 @@ class ActivityRunController {
   //   unawaited(_clearSession());
   // }
   void _complete({bool playCue = true}) {
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     if (playCue) {
       _emitPulse(PulseKind.completion);
       if (!isMuted.value) {
@@ -1192,8 +1194,7 @@ class ActivityRunController {
   //   start();
   // }
   void reset() {
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     // Gene - Dec, 26, 2026: stop queued or active speech on reset
     _cancelPendingSpeech();
     isRunning.value = false;
@@ -1219,8 +1220,7 @@ class ActivityRunController {
   void snooze(Duration duration) {
     final durationMs = math.max(1000, duration.inMilliseconds);
     final wasCompleted = isCompleted.value;
-    _ticker?.cancel();
-    _ticker = null;
+    _ticker.stop();
     isPreparing.value = false;
     isCompleted.value = false;
     if (wasCompleted) {
@@ -1800,50 +1800,45 @@ class ActivityRunController {
         : 'Routine complete.';
   }
 
+  // Gene - Dec, 26, 2026: delegate completion history logging to SafeHistoryLogger
+  // void _logSessionCompletion() {
+  //   try {
+  //     unawaited(
+  //       _logHistory(
+  //         SessionHistory(
+  //           title: sequence.name,
+  //           totalDurationInSeconds: math.max(
+  //             1,
+  //             (_cycleMs ~/ 1000) * (loopCount.value + 1),
+  //           ),
+  //           itemCount: timers.length,
+  //           loopCount: loopCount.value,
+  //           sessionType: 'activity',
+  //           category: sequence.category,
+  //         ),
+  //       ).catchError((_) {}),
+  //     );
+  //   } catch (_) {}
+  // }
   void _logSessionCompletion() {
-    try {
-      // Gene - Dec, 21, 2026: guard async history failures so completion never leaks unhandled errors
-      unawaited(
-        _logHistory(
-          SessionHistory(
-            title: sequence.name,
-            // Gene - Dec, 23, 2026: log duration from live timers list instead of stale sequence.totalDuration
-            // totalDurationInSeconds:
-            //     sequence.totalDuration * (loopCount.value + 1),
-            totalDurationInSeconds: math.max(
-              1,
-              (_cycleMs ~/ 1000) * (loopCount.value + 1),
-            ),
-            itemCount: timers.length,
-            loopCount: loopCount.value,
-            sessionType: 'activity',
-            category: sequence.category,
-          ),
-        ).catchError((_) {}),
-      );
-    } catch (_) {
-      // History is a nicety; a logging failure must not kill the session.
-    }
+    _safeHistory.record(
+      SessionHistory(
+        title: sequence.name,
+        totalDurationInSeconds: math.max(
+          1,
+          (_cycleMs ~/ 1000) * (loopCount.value + 1),
+        ),
+        itemCount: timers.length,
+        loopCount: loopCount.value,
+        sessionType: 'activity',
+        category: sequence.category,
+      ),
+    );
   }
 
-  // Gene - Nov, 06, 2026: Preserved original onClose implementation.
-  // void onClose() {
-  //   _ticker?.cancel();
-  //   unawaited(_cuePlayer.dispose());
-  //   unawaited(_scheduler.cancelAll());
-  //   unawaited(WakelockPlus.disable());
-  // }
-
-  // Gene - Nov, 22, 2026: Release wakelock via WakelockCoordinator on close, restore expanded activeStepDurationMs/prepDurationMs, and initialize _halfwayCuePlayed cleanly so restored mid-step routines do not replay halfway chimes.
-  // void onClose() {
-  //   _ticker?.cancel();
-  //   unawaited(_cuePlayer.dispose());
-  //   unawaited(_scheduler.cancelAll());
-  //   unawaited(WakelockPlus.disable());
-  // }
   void onClose() {
     _isClosed = true;
-    _ticker?.cancel();
+    _ticker.stop();
     // Gene - Dec, 26, 2026: stop and dispose voice coach on close
     _speechDelayTimer?.cancel();
     _speechDelayTimer = null;

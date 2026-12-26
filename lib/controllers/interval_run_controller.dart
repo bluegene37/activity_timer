@@ -19,6 +19,8 @@ import '../services/database_service.dart';
 import '../services/interval_session_service.dart';
 // Gene - Dec, 26, 2026: notify OS live surfaces when snooze shifts next alarm
 import '../services/live_surface_service.dart';
+// Gene - Dec, 26, 2026: adopt shared SessionTicker, PulseCueEmitter, and SafeHistoryLogger
+import '../services/timer_engine_primitives.dart';
 // Gene - Dec, 26, 2026: import VoiceCoach for offline spoken interval announcements
 import '../services/voice_coach.dart';
 // Gene - Nov, 22, 2026: Use WakelockCoordinator so ending/pausing one session does not drop wakelock for other active sessions.
@@ -70,6 +72,7 @@ class IntervalRunController {
   final VoiceCoach _voiceCoach;
   final DateTime Function() _now;
   final Future<void> Function(SessionHistory) _logHistory;
+  late final SafeHistoryLogger _safeHistory = SafeHistoryLogger(_logHistory);
 
   late final currentTime = signal(_now());
   late final nextAlarmTime = signal(_now());
@@ -82,24 +85,29 @@ class IntervalRunController {
   final isMuted = signal(false);
   // Gene - Dec, 23, 2026: freeze countdown at pause time while the wall clock keeps ticking
   final pausedAt = signal<DateTime?>(null);
-  // Gene - Dec, 26, 2026: per-session voice toggle and screen-edge pulse cue signal
+  // Gene - Dec, 26, 2026: per-session voice toggle and shared PulseCueEmitter
   final isVoiceEnabled = signal<bool>(AppSettings().voiceCoachingEnabled);
-  final pulseCue = signal<PulseCue?>(null);
+  final _pulseEmitter = PulseCueEmitter();
+  // final pulseCue = signal<PulseCue?>(null);
+  Signal<PulseCue?> get pulseCue => _pulseEmitter.cue;
 
   /// Today's full alarm schedule, computed once per (re)initialization.
   List<DateTime> allAlarmTimes = const [];
 
-  Timer? _ticker;
-  Timer? _clockTicker;
+  // Timer? _ticker;
+  // Timer? _clockTicker;
+  final _ticker = SessionTicker();
+  final _clockTicker = SessionTicker();
   Timer? _speechDelayTimer;
-  int _pulseSeq = 0;
+  // int _pulseSeq = 0;
   bool _isClosed = false;
   bool _isSnoozeOnly = false;
   bool _hasCustomSnooze = false;
 
-  void _emitPulse(PulseKind kind) {
-    pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
-  }
+  // void _emitPulse(PulseKind kind) {
+  //   pulseCue.value = PulseCue(id: ++_pulseSeq, kind: kind);
+  // }
+  void _emitPulse(PulseKind kind) => _pulseEmitter.emit(kind);
 
   void _cancelPendingSpeech() {
     _speechDelayTimer?.cancel();
@@ -751,23 +759,21 @@ class IntervalRunController {
   }
 
   void suspendTickerForBackground() {
-    _ticker?.cancel();
-    _ticker = null;
-    _clockTicker?.cancel();
-    _clockTicker = null;
+    _ticker.stop();
+    _clockTicker.stop();
   }
 
   // Gene - Dec, 21, 2026: play missed cue when resume cancelled an unfired OS alarm
   void syncWithClock({bool playCueOnCatchUp = false}) {
     if (isRunning.value && !isCompleted.value) {
       _tick(playCue: playCueOnCatchUp);
-      if (isRunning.value && !isCompleted.value && _ticker == null) {
+      if (isRunning.value && !isCompleted.value && !_ticker.isActive) {
         _startTicker();
       }
     } else if (!isCompleted.value) {
       currentTime.value = _now();
       // Gene - Dec, 23, 2026: restart the wall-clock ticker after returning from background while paused
-      if (!_isClosed && _clockTicker == null) {
+      if (!_isClosed && !_clockTicker.isActive) {
         _startClockTicker();
       }
     }
@@ -933,16 +939,13 @@ class IntervalRunController {
   }
 
   void _startTicker() {
-    _clockTicker?.cancel();
-    _clockTicker = null;
+    _clockTicker.stop();
     unawaited(WakelockPlus.enable());
-    _ticker?.cancel();
-    _ticker = Timer.periodic(tickInterval, (_) => _tick());
+    _ticker.start(tickInterval, _tick);
   }
 
   void _startClockTicker() {
-    _clockTicker?.cancel();
-    _clockTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+    _clockTicker.start(const Duration(seconds: 1), () {
       if (!isRunning.value && !isCompleted.value && !_isClosed) {
         currentTime.value = _now();
       }
@@ -1187,10 +1190,8 @@ class IntervalRunController {
       // Gene - Dec, 23, 2026: clear pause time when schedule finishes
       pausedAt.value = null;
       _isSnoozeOnly = false;
-      _ticker?.cancel();
-      _ticker = null;
-      _clockTicker?.cancel();
-      _clockTicker = null;
+      _ticker.stop();
+      _clockTicker.stop();
       unawaited(WakelockCoordinator.releaseIfIdle());
       unawaited(_scheduler.cancelAll());
       _logSessionCompletion();
@@ -1254,8 +1255,7 @@ class IntervalRunController {
       currentTime.value = now;
       pausedAt.value = now;
       isRunning.value = false;
-      _ticker?.cancel();
-      _ticker = null;
+      _ticker.stop();
       // Gene - Dec, 26, 2026: cancel queued speech on pause
       _cancelPendingSpeech();
       _startClockTicker();
@@ -1263,8 +1263,7 @@ class IntervalRunController {
     } else {
       pausedAt.value = null;
       isRunning.value = true;
-      _clockTicker?.cancel();
-      _clockTicker = null;
+      _clockTicker.stop();
       _tick(playCue: false, syncAlarms: false);
       if (!isCompleted.value) {
         _startTicker();
@@ -1315,7 +1314,7 @@ class IntervalRunController {
   //   unawaited(_syncBackgroundAlarms());
   // }
   void reset() {
-    _ticker?.cancel();
+    _ticker.stop();
     // Gene - Dec, 26, 2026: cancel queued speech on reset
     _cancelPendingSpeech();
     // Gene - Dec, 23, 2026: clear pause time when resetting schedule
@@ -1411,26 +1410,37 @@ class IntervalRunController {
     LiveSurfaceCoordinator().notifyDeadlineChanged();
   }
 
+  // Gene - Dec, 26, 2026: delegate completion history logging to SafeHistoryLogger
+  // void _logSessionCompletion() {
+  //   final durationInSeconds =
+  //       allAlarmTimes.last.difference(allAlarmTimes.first).inSeconds;
+  //   try {
+  //     unawaited(
+  //       _logHistory(
+  //         SessionHistory(
+  //           title: timer.name,
+  //           totalDurationInSeconds:
+  //               durationInSeconds > 0 ? durationInSeconds : 60,
+  //           itemCount: allAlarmTimes.length,
+  //           loopCount: 0,
+  //           sessionType: 'interval',
+  //         ),
+  //       ).catchError((_) {}),
+  //     );
+  //   } catch (_) {}
+  // }
   void _logSessionCompletion() {
     final durationInSeconds =
         allAlarmTimes.last.difference(allAlarmTimes.first).inSeconds;
-    try {
-      // Gene - Dec, 21, 2026: guard async history failures so completion never leaks unhandled errors
-      unawaited(
-        _logHistory(
-          SessionHistory(
-            title: timer.name,
-            totalDurationInSeconds:
-                durationInSeconds > 0 ? durationInSeconds : 60,
-            itemCount: allAlarmTimes.length,
-            loopCount: 0,
-            sessionType: 'interval',
-          ),
-        ).catchError((_) {}),
-      );
-    } catch (_) {
-      // History is a nicety; a logging failure must not kill the alarm flow.
-    }
+    _safeHistory.record(
+      SessionHistory(
+        title: timer.name,
+        totalDurationInSeconds: durationInSeconds > 0 ? durationInSeconds : 60,
+        itemCount: allAlarmTimes.length,
+        loopCount: 0,
+        sessionType: 'interval',
+      ),
+    );
   }
 
   // Gene - Nov, 22, 2026: Release wakelock only when no concurrent session is running.
@@ -1443,8 +1453,8 @@ class IntervalRunController {
   // Gene - Dec, 21, 2026: clear isRunning before releasing wakelock so this closed controller doesn't hold it on
   void onClose() {
     _isClosed = true;
-    _ticker?.cancel();
-    _clockTicker?.cancel();
+    _ticker.stop();
+    _clockTicker.stop();
     // Gene - Dec, 26, 2026: stop and dispose voice coach on close
     _speechDelayTimer?.cancel();
     _speechDelayTimer = null;

@@ -1,6 +1,7 @@
 import 'dart:async';
-// Gene - Dec, 25, 2026: import convert, isolate, and IsolateNameServer for background action handoff
-import 'dart:convert';
+// Gene - Dec, 26, 2026: convert/path_provider/rootBundle moved into lib/services/alarm/ submodules
+// // Gene - Dec, 25, 2026: import convert, isolate, and IsolateNameServer for background action handoff
+// import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' as ui show IsolateNameServer;
@@ -16,8 +17,7 @@ import 'dart:ui' as ui show IsolateNameServer;
 // import 'package:flutter/services.dart' show PlatformException, rootBundle;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, visibleForTesting;
-import 'package:flutter/services.dart'
-    show MethodChannel, PlatformException, rootBundle;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 // Gene - Nov, 06, 2026: Added widgets, routes, and session service imports to support notification tap handling.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -25,7 +25,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:go_router/go_router.dart';
 // Gene - Dec, 21, 2026: init Hive in background notification action isolate
 import 'package:hive_ce_flutter/hive_flutter.dart';
-import 'package:path_provider/path_provider.dart';
+// import 'package:path_provider/path_provider.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -44,11 +44,18 @@ import '../routes/app_routes.dart';
 // import '../routes/app_pages.dart';
 // import '../routes/app_routes.dart';
 import 'activity_session_service.dart';
+// Gene - Dec, 26, 2026: delegate models, channels, journal, and permissions to lib/services/alarm/ submodules
+import 'alarm/alarm_action_journal.dart';
+import 'alarm/alarm_channel_config.dart';
+import 'alarm/alarm_models.dart';
+import 'alarm/alarm_permission_helper.dart';
 import 'brew_session_service.dart';
 import 'cue_player.dart';
 import 'database_service.dart';
 import 'interval_session_service.dart';
 import 'ui_messenger.dart';
+
+export 'alarm/alarm_models.dart';
 
 // Gene - Dec, 21, 2026: handle Dismiss and Snooze 5m in a background isolate without forcing the app open
 // @pragma('vm:entry-point')
@@ -162,6 +169,8 @@ Future<void> notificationTapBackground(NotificationResponse response) async {
 // }
 
 // Gene - Nov, 06, 2026: Added payload property to ScheduledAlarm to support deep navigation when tapping background notifications.
+// Gene - Dec, 26, 2026: moved ScheduledAlarm, AlarmScheduler, and NotificationPermissionStatus into lib/services/alarm/alarm_models.dart (re-exported above)
+/*
 // Gene - Dec, 21, 2026: add muted flag and repeating trigger support to ScheduledAlarm
 @immutable
 class ScheduledAlarm {
@@ -290,6 +299,7 @@ class NotificationPermissionStatus {
       iosSoundsEnabled == false ||
       iosProvisionalOnly == true;
 }
+*/
 
 /// The production scheduler, backed by OS local notifications.
 // Gene - Nov, 22, 2026: Added foreground deferral state, permission deduplication, and per-block clocks to _PluginScheduleState.
@@ -367,16 +377,21 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   // Gene - Nov, 14, 2026: Added iOS notification category identifiers so Snooze/Dismiss action buttons appear on Darwin notifications and Brew alerts omit Snooze.
   static const String alarmCategoryId = 'alarm_actions';
   static const String brewCategoryId = 'brew_actions';
-  // Gene - Dec, 25, 2026: port and journal constants for safe main-isolate notification action handoff
-  static const String bgActionPortName =
-      'dev.genexis.activitytimer/bg_notif_actions';
-  static const String _bgJournalFileName = 'bg_notification_action.json';
-  static ReceivePort? _mainActionPort;
-  static Directory? _journalDirOverrideForTesting;
+  // Gene - Dec, 26, 2026: delegate port and journal state to AlarmActionJournal
+  // static const String bgActionPortName =
+  //     'dev.genexis.activitytimer/bg_notif_actions';
+  // static const String _bgJournalFileName = 'bg_notification_action.json';
+  // static ReceivePort? _mainActionPort;
+  // static Directory? _journalDirOverrideForTesting;
+  //
+  // @visibleForTesting
+  // static set journalDirOverrideForTesting(Directory? dir) =>
+  //     _journalDirOverrideForTesting = dir;
+  static const String bgActionPortName = AlarmActionJournal.bgActionPortName;
 
   @visibleForTesting
   static set journalDirOverrideForTesting(Directory? dir) =>
-      _journalDirOverrideForTesting = dir;
+      AlarmActionJournal.setJournalDirOverride(dir);
 
   /// How many notification ids one session type owns. Every scheduler gets
   /// its own block because an activity routine, a brew, and an interval
@@ -469,13 +484,50 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       state.permissionGranted = false;
       state.hasPromptedPermission = false;
     }
-    _journalDirOverrideForTesting = null;
-    ui.IsolateNameServer.removePortNameMapping(bgActionPortName);
-    _mainActionPort?.close();
-    _mainActionPort = null;
+    // Gene - Dec, 26, 2026: reset action port and journal override through AlarmActionJournal
+    // _journalDirOverrideForTesting = null;
+    // ui.IsolateNameServer.removePortNameMapping(bgActionPortName);
+    // _mainActionPort?.close();
+    // _mainActionPort = null;
+    AlarmActionJournal.resetForTesting();
   }
 
-  // Gene - Dec, 25, 2026: register main isolate ReceivePort so background action isolates defer Hive writes to us
+  // Gene - Dec, 26, 2026: delegate main isolate action port and journal file queue to AlarmActionJournal
+  static void registerMainIsolateActionPort({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) => AlarmActionJournal.registerMainIsolateActionPort(
+    (payload, {actionId, notificationId}) => handlePayload(
+      payload,
+      actionId: actionId,
+      notificationId: notificationId,
+      plugin: plugin,
+    ),
+  );
+
+  static Future<void> writeBackgroundActionJournal({
+    required String payload,
+    required String actionId,
+    int? notificationId,
+    DateTime? timestamp,
+  }) => AlarmActionJournal.writeEntry(
+    payload: payload,
+    actionId: actionId,
+    notificationId: notificationId,
+    timestamp: timestamp,
+  );
+
+  static Future<bool> drainPendingBackgroundActionJournal({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) => AlarmActionJournal.drainEntries(
+    (entry) => handlePayload(
+      entry.payload,
+      actionId: entry.actionId,
+      notificationId: entry.notificationId,
+      plugin: plugin,
+    ),
+  );
+
+  /* Extracted to lib/services/alarm/alarm_action_journal.dart (Dec 26, 2026):
   static void registerMainIsolateActionPort({
     FlutterLocalNotificationsPlugin? plugin,
   }) {
@@ -517,73 +569,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     return File('${dir.path}/$_bgJournalFileName');
   }
 
-  // Gene - Dec, 25, 2026: store queued actions as a JSON list so two frozen-isolate actions don't overwrite each other
-  // static Future<void> writeBackgroundActionJournal({
-  //   required String payload,
-  //   required String actionId,
-  //   int? notificationId,
-  //   DateTime? timestamp,
-  // }) async {
-  //   try {
-  //     final file = await _resolveJournalFile();
-  //     final encoded = jsonEncode(<String, Object?>{
-  //       'payload': payload,
-  //       'actionId': actionId,
-  //       'notificationId': notificationId,
-  //       'timestampMs': (timestamp ?? DateTime.now()).millisecondsSinceEpoch,
-  //     });
-  //     final tempFile = File('${file.path}.tmp');
-  //     try {
-  //       await tempFile.writeAsString(encoded, flush: true);
-  //       await tempFile.rename(file.path);
-  //     } catch (_) {
-  //       await file.writeAsString(encoded, flush: true);
-  //     }
-  //   } catch (_) {}
-  // }
-  //
-  // static Future<bool> drainPendingBackgroundActionJournal({
-  //   FlutterLocalNotificationsPlugin? plugin,
-  // }) async {
-  //   try {
-  //     final file = await _resolveJournalFile();
-  //     if (!file.existsSync()) {
-  //       return false;
-  //     }
-  //     final raw = await file.readAsString();
-  //     try {
-  //       await file.delete();
-  //     } catch (_) {}
-  //     final decoded = jsonDecode(raw);
-  //     if (decoded is! Map) {
-  //       return false;
-  //     }
-  //     final payload = decoded['payload'] as String?;
-  //     final actionId = decoded['actionId'] as String?;
-  //     final notificationId = (decoded['notificationId'] as num?)?.toInt();
-  //     final timestampMs = (decoded['timestampMs'] as num?)?.toInt();
-  //     if (payload == null || actionId == null) {
-  //       return false;
-  //     }
-  //     if (timestampMs != null) {
-  //       final age = DateTime.now().difference(
-  //         DateTime.fromMillisecondsSinceEpoch(timestampMs),
-  //       );
-  //       if (age > const Duration(hours: 24)) {
-  //         return false;
-  //       }
-  //     }
-  //     await handlePayload(
-  //       payload,
-  //       actionId: actionId,
-  //       notificationId: notificationId,
-  //       plugin: plugin,
-  //     );
-  //     return true;
-  //   } catch (_) {
-  //     return false;
-  //   }
-  // }
   static Future<void> writeBackgroundActionJournal({
     required String payload,
     required String actionId,
@@ -683,6 +668,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       return false;
     }
   }
+  */
 
   static bool get hasPromptedPermission =>
       _pluginStates[_defaultPlugin]?.hasPromptedPermission ?? false;
@@ -818,7 +804,78 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     }
   }
 
-  // Gene - Nov, 22, 2026: Inspect OS notification and exact alarm permissions, request permissions from Settings, or deep-link to system notification settings.
+  // Gene - Dec, 26, 2026: delegate permission checks, settings deep links, sound staging, and channel helpers to alarm submodules
+  static Future<NotificationPermissionStatus> checkNotificationStatus({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) => AlarmPermissionHelper.checkNotificationStatus(
+    plugin: plugin ?? _defaultPlugin,
+    platformChannel: _platformChannel,
+  );
+
+  static Future<void> requestExactAlarmsOnly({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) => AlarmPermissionHelper.requestExactAlarmsOnly(plugin ?? _defaultPlugin);
+
+  static Future<bool> openFullScreenIntentSettings() =>
+      AlarmPermissionHelper.openFullScreenIntentSettings(_platformChannel);
+
+  static Future<bool> requestPermissionsFromSettings({
+    FlutterLocalNotificationsPlugin? plugin,
+  }) async {
+    final target = plugin ?? _defaultPlugin;
+    final scheduler = LocalNotificationAlarmScheduler(plugin: target);
+    scheduler._state.permissionGranted = false;
+    final granted = await scheduler.ensurePermission();
+    try {
+      final android =
+          target
+              .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin
+              >();
+      if (android != null) {
+        final canExact = await android.canScheduleExactNotifications();
+        if (canExact == false) {
+          await android.requestExactAlarmsPermission();
+        }
+      }
+    } catch (_) {}
+    return granted;
+  }
+
+  static Future<bool> openSystemNotificationSettings() =>
+      AlarmPermissionHelper.openSystemNotificationSettings(_platformChannel);
+
+  Future<void> _installDarwinSounds() =>
+      AlarmChannelConfig.installDarwinSounds(_platformChannel);
+
+  static String channelIdFor(
+    AlarmSound? sound, {
+    required bool isCompletion,
+    bool playSound = true,
+    bool enableVibration = true,
+  }) => AlarmChannelConfig.channelIdFor(
+    sound,
+    isCompletion: isCompletion,
+    playSound: playSound,
+    enableVibration: enableVibration,
+  );
+
+  static String _channelNameFor(
+    AlarmSound? sound, {
+    required bool isCompletion,
+    bool playSound = true,
+    bool enableVibration = true,
+  }) => AlarmChannelConfig.channelNameFor(
+    sound,
+    isCompletion: isCompletion,
+    playSound: playSound,
+    enableVibration: enableVibration,
+  );
+
+  static String _rawResourceFor(String fileName) =>
+      AlarmChannelConfig.rawResourceFor(fileName);
+
+  /* Extracted to alarm_permission_helper.dart and alarm_channel_config.dart (Dec 26, 2026):
   static Future<NotificationPermissionStatus> checkNotificationStatus({
     FlutterLocalNotificationsPlugin? plugin,
   }) async {
@@ -876,7 +933,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     return const NotificationPermissionStatus();
   }
 
-  // Gene - Dec, 21, 2026: request Android exact alarm access without re-prompting notifications
   static Future<void> requestExactAlarmsOnly({
     FlutterLocalNotificationsPlugin? plugin,
   }) async {
@@ -904,29 +960,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     }
   }
 
-  static Future<bool> requestPermissionsFromSettings({
-    FlutterLocalNotificationsPlugin? plugin,
-  }) async {
-    final target = plugin ?? _defaultPlugin;
-    final scheduler = LocalNotificationAlarmScheduler(plugin: target);
-    scheduler._state.permissionGranted = false;
-    final granted = await scheduler.ensurePermission();
-    try {
-      final android =
-          target
-              .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin
-              >();
-      if (android != null) {
-        final canExact = await android.canScheduleExactNotifications();
-        if (canExact == false) {
-          await android.requestExactAlarmsPermission();
-        }
-      }
-    } catch (_) {}
-    return granted;
-  }
-
   static Future<bool> openSystemNotificationSettings() async {
     try {
       final opened = await _platformChannel.invokeMethod<bool>(
@@ -938,42 +971,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     }
   }
 
-  /// iOS plays notification audio only from the app bundle or the app
-  /// container's Library/Sounds directory — a Flutter asset is neither. So
-  /// the cues are copied there once, which keeps the sounds in `assets/`
-  /// as the single source of truth instead of duplicating them into the
-  /// Xcode project.
-  // Gene - Nov, 22, 2026: Verify exact asset byte length before skipping copy in Library/Sounds and remove obsolete .mp3 files replaced by .wav.
-  // Future<void> _installDarwinSounds() async {
-  //   if (!Platform.isIOS && !Platform.isMacOS) {
-  //     return;
-  //   }
-  //   try {
-  //     final library = await getLibraryDirectory();
-  //     final sounds = Directory('${library.path}/Sounds');
-  //     if (!sounds.existsSync()) {
-  //       sounds.createSync(recursive: true);
-  //     }
-  //     for (final fileName in _cueFileNames) {
-  //       final target = File('${sounds.path}/$fileName');
-  //       // Gene - Nov, 8, 2026: Ensure existing sound file is non-empty before skipping copy so a partial/0-byte file never silences iOS notifications.
-  //       // if (target.existsSync()) {
-  //       //   continue;
-  //       // }
-  //       if (target.existsSync() && target.lengthSync() > 0) {
-  //         continue;
-  //       }
-  //       final data = await rootBundle.load('assets/sounds/$fileName');
-  //       await target.writeAsBytes(
-  //         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-  //         flush: true,
-  //       );
-  //     }
-  //   } catch (_) {
-  //     // Without the copy iOS falls back to the default alert sound.
-  //   }
-  // }
-  // Gene - Dec, 21, 2026: skip loading bundled wav assets into RAM on iOS when Xcode already copied them
   Future<void> _installDarwinSounds() async {
     if (!Platform.isIOS && !Platform.isMacOS) {
       return;
@@ -1017,9 +1014,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           flush: true,
         );
       }
-    } catch (_) {
-      // Without the copy iOS falls back to the default alert sound.
-    }
+    } catch (_) {}
   }
 
   static Iterable<String> get _cueFileNames sync* {
@@ -1029,22 +1024,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
     yield AudioCuePlayer.completionSound;
   }
 
-  /// Android ties a sound to its channel and will not let it change
-  /// afterwards, so each cue gets its own channel.
-  // Gene - Nov, 8, 2026: Versioned Android notification channel IDs to _v2 so Android registers fresh channels with raw sound resources instead of reusing cached silent v1 channels.
-  // static String channelIdFor(AlarmSound? sound, {required bool isCompletion}) {
-  //   if (isCompletion) {
-  //     return '${channelId}_complete';
-  //   }
-  //   return sound == null ? channelId : '${channelId}_${sound.name}';
-  // }
-  // Gene - Nov, 22, 2026: Versioned Android channels to _v3 and branched channel IDs by sound/vibration settings so Sound Alerts & Vibration toggles work on Android 8+.
-  // static String channelIdFor(AlarmSound? sound, {required bool isCompletion}) {
-  //   if (isCompletion) {
-  //     return '${channelIdV2}_complete';
-  //   }
-  //   return sound == null ? channelIdV2 : '${channelIdV2}_${sound.name}';
-  // }
   static String channelIdFor(
     AlarmSound? sound, {
     required bool isCompletion,
@@ -1090,6 +1069,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
 
   static String _rawResourceFor(String fileName) =>
       fileName.split('.').first.toLowerCase().replaceAll('-', '_');
+  */
 
   // Gene - Nov, 22, 2026: Forward notification ID, parse entity ID from payload, cancel delivered notifications on Snooze/Dismiss, and allow cold-start actions before restoreSessionIfActive deletes completed snapshots.
   // static void onNotificationTapped(NotificationResponse response) {
@@ -1925,7 +1905,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
         await DatabaseService().setAndroidChannelsV3Ready();
       }
     }
-    if (isProdPlugin && _mainActionPort == null) {
+    if (isProdPlugin && !AlarmActionJournal.hasRegisteredPort) {
       registerMainIsolateActionPort(plugin: _plugin);
     }
     await _installDarwinSounds();
@@ -1937,7 +1917,17 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
 
   Future<void> _configureLocalTimeZone() => _configureLocalTimeZoneStatic();
 
-  // Gene - Dec, 21, 2026: match by UTC offset when Android returns a non-IANA id like GMT+08:00
+  // Gene - Dec, 26, 2026: delegate timezone setup and Android channel management to AlarmChannelConfig
+  static Future<void> _configureLocalTimeZoneStatic() =>
+      AlarmChannelConfig.configureLocalTimeZone(_platformChannel);
+
+  Future<void> _cleanupLegacyAndroidChannels() =>
+      AlarmChannelConfig.cleanupLegacyAndroidChannels(_plugin);
+
+  Future<void> _createAndroidChannels() =>
+      AlarmChannelConfig.createAndroidChannels(_plugin);
+
+  /* Extracted to lib/services/alarm/alarm_channel_config.dart (Dec 26, 2026):
   static Future<void> _configureLocalTimeZoneStatic() async {
     try {
       final tzName = await _platformChannel.invokeMethod<String>(
@@ -1949,7 +1939,6 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           return;
         } catch (_) {}
       }
-      // Gene - Dec, 21, 2026: compare Duration offsets directly
       final offset = DateTime.now().timeZoneOffset;
       for (final location in tz.timeZoneDatabase.locations.values) {
         if (location.currentTimeZone.offset == offset) {
@@ -1957,31 +1946,9 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
           return;
         }
       }
-    } catch (_) {
-      // Falls back safely to timezone database default in unit tests or unsupported hosts.
-    }
+    } catch (_) {}
   }
 
-  // Gene - Nov, 22, 2026: Delete legacy v1 & broken v2 channels, and proactively register v3 channels with proper sounds & vibration.
-  // Future<void> _cleanupLegacyAndroidChannels() async {
-  //   try {
-  //     final android =
-  //         _plugin
-  //             .resolvePlatformSpecificImplementation<
-  //               AndroidFlutterLocalNotificationsPlugin
-  //             >();
-  //     if (android == null) {
-  //       return;
-  //     }
-  //     await android.deleteNotificationChannel(channelId: channelId);
-  //     await android.deleteNotificationChannel(channelId: '${channelId}_complete');
-  //     for (final sound in AlarmSound.values) {
-  //       await android.deleteNotificationChannel(
-  //         channelId: '${channelId}_${sound.name}',
-  //       );
-  //     }
-  //   } catch (_) {}
-  // }
   Future<void> _cleanupLegacyAndroidChannels() async {
     try {
       final android =
@@ -2131,6 +2098,7 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
       );
     } catch (_) {}
   }
+  */
 
   // Gene - Nov, 22, 2026: Deduplicate concurrent ensurePermission requests and check existing granted status before re-prompting.
   // @override
@@ -2935,6 +2903,8 @@ class LocalNotificationAlarmScheduler implements AlarmScheduler {
   }
 }
 
+// Gene - Dec, 26, 2026: moved NoopAlarmScheduler into lib/services/alarm/alarm_models.dart (re-exported above)
+/*
 /// Used when a session should not touch the OS at all (tests, and any
 /// platform where notifications are unavailable).
 class NoopAlarmScheduler implements AlarmScheduler {
@@ -2947,3 +2917,4 @@ class NoopAlarmScheduler implements AlarmScheduler {
   @override
   Future<void> cancelAll() async {}
 }
+*/

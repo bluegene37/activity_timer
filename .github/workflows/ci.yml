@@ -41,6 +41,10 @@ jobs:
       - name: Run test suite
         run: flutter test --coverage
 
+      # Gene - Dec, 26, 2026: fail CI if hand-written Dart line coverage drops below 78% (measured baseline 81.60%)
+      - name: Enforce test coverage floor
+        run: python3 scripts/check_coverage.py coverage/lcov.info --min-percent 78
+
       # Gene - Dec, 25, 2026: run Python unit tests for iOS release scripts in CI
       - name: Run Python CI script tests
         run: python3 -m unittest discover -s scripts -p "test_*.py" -v
