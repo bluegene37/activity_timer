@@ -3,11 +3,15 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
+// Gene - Dec, 26, 2026: stats formatting moved to StatsBottomSheet
+// import 'package:intl/intl.dart';
 import 'package:signals/signals_flutter.dart';
 // Gene - Dec, 21, 2026: tag quick timers with a quick- id prefix
 import 'package:uuid/uuid.dart';
 
+// Gene - Dec, 26, 2026: import unified Share/Import sheets, StatsBottomSheet, and PortableCodec
+import '../components/share_import_sheets.dart';
+import '../components/stats_bottom_sheet.dart';
 import '../controllers/activity_list_controller.dart';
 import '../models/activity_timer.dart';
 // Gene - Nov, 8, 2026: Added IntervalPhase import for Quick Countdown Timer steps.
@@ -16,13 +20,16 @@ import '../routes/app_pages.dart';
 import '../routes/app_routes.dart';
 import '../services/database_service.dart';
 import '../services/locator.dart';
+import '../services/portable_codec.dart';
 import '../theme/app_theme.dart';
 
 /// Actions offered in a routine card's overflow menu.
 enum _RoutineAction {
   edit('Edit Name', CupertinoIcons.pencil),
   duplicate('Duplicate Routine', CupertinoIcons.doc_on_doc),
-  share('Copy JSON to Share', CupertinoIcons.share),
+  // Gene - Dec, 26, 2026: open unified QR + JSON share sheet
+  // share('Copy JSON to Share', CupertinoIcons.share),
+  share('Share / QR', CupertinoIcons.share),
   delete('Delete', CupertinoIcons.trash, isDestructive: true);
 
   const _RoutineAction(this.label, this.icon, {this.isDestructive = false});
@@ -125,16 +132,23 @@ class ActivityListScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // Temporarily hidden: Import Routine JSON
-                  // IconButton(
-                  //   icon: Icon(
-                  //     CupertinoIcons.square_arrow_down,
-                  //     color: colorScheme.onSurfaceVariant,
-                  //     size: 22,
-                  //   ),
-                  //   onPressed: () => _showImportDialog(context, controller),
-                  //   tooltip: 'Import Routine JSON',
-                  // ),
+                  // Gene - Dec, 26, 2026: expose unified Import button next to Stats in header
+                  IconButton(
+                    key: const Key('activities-import-btn'),
+                    icon: Icon(
+                      CupertinoIcons.square_arrow_down,
+                      color: colorScheme.onSurfaceVariant,
+                      size: 22,
+                    ),
+                    onPressed:
+                        () => unawaited(
+                          ImportItemSheet.show(
+                            context,
+                            hintKind: PortableItemKind.routine,
+                          ),
+                        ),
+                    tooltip: 'Import Routine',
+                  ),
                   IconButton(
                     icon: Icon(
                       CupertinoIcons.chart_bar_alt_fill,
@@ -239,71 +253,97 @@ class ActivityListScreen extends StatelessWidget {
               //         ),
               //       ),
               // ),
+              // Gene - Dec, 26, 2026: switch category filter to responsive Wrap chips so Favorites fits cleanly at 320px @ 2.0x
+              // SignalBuilder(
+              //   builder:
+              //       (_) => SizedBox(
+              //         width: double.infinity,
+              //         child: SegmentedButton<String>(
+              //           segments: const [
+              //             ButtonSegment(
+              //               value: 'all',
+              //               label: Text(
+              //                 'All',
+              //                 maxLines: 1,
+              //                 softWrap: false,
+              //                 overflow: TextOverflow.ellipsis,
+              //               ),
+              //               icon: Icon(
+              //                 CupertinoIcons.square_grid_2x2,
+              //                 size: 16,
+              //               ),
+              //             ),
+              //             ButtonSegment(
+              //               value: 'fitness',
+              //               label: Text(
+              //                 'Fitness',
+              //                 maxLines: 1,
+              //                 softWrap: false,
+              //                 overflow: TextOverflow.ellipsis,
+              //               ),
+              //               icon: Icon(CupertinoIcons.bolt_fill, size: 16),
+              //             ),
+              //             ButtonSegment(
+              //               value: 'work',
+              //               label: Text(
+              //                 'Work',
+              //                 maxLines: 1,
+              //                 softWrap: false,
+              //                 overflow: TextOverflow.ellipsis,
+              //               ),
+              //               icon: Icon(CupertinoIcons.briefcase_fill, size: 16),
+              //             ),
+              //           ],
+              //           selected: {controller.selectedCategory.value},
+              //           onSelectionChanged: (selection) {
+              //             HapticFeedback.selectionClick();
+              //             controller.setCategory(selection.first);
+              //           },
+              //           style: SegmentedButton.styleFrom(
+              //             padding: const EdgeInsets.symmetric(horizontal: 6),
+              //             selectedBackgroundColor: colorScheme.primary
+              //                 .withValues(alpha: 0.18),
+              //             selectedForegroundColor: AppTheme.readableAccent(
+              //               colorScheme.primary,
+              //               isDark: isDark,
+              //             ),
+              //             side: BorderSide(
+              //               color: AppTheme.separator(isDark: isDark),
+              //               width: 0.8,
+              //             ),
+              //             shape: RoundedRectangleBorder(
+              //               borderRadius: BorderRadius.circular(10),
+              //             ),
+              //           ),
+              //         ),
+              //       ),
+              // ),
               SignalBuilder(
-                builder:
-                    (_) => SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(
-                            value: 'all',
-                            label: Text(
-                              'All',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            icon: Icon(
-                              CupertinoIcons.square_grid_2x2,
-                              size: 16,
-                            ),
-                          ),
-                          ButtonSegment(
-                            value: 'fitness',
-                            label: Text(
-                              'Fitness',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            icon: Icon(CupertinoIcons.bolt_fill, size: 16),
-                          ),
-                          ButtonSegment(
-                            value: 'work',
-                            label: Text(
-                              'Work',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            icon: Icon(CupertinoIcons.briefcase_fill, size: 16),
-                          ),
-                        ],
-                        selected: {controller.selectedCategory.value},
-                        onSelectionChanged: (selection) {
-                          HapticFeedback.selectionClick();
-                          controller.setCategory(selection.first);
-                        },
-                        style: SegmentedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          // Gene - Dec, 25, 2026: keep SegmentedButton tall enough for 44pt tap targets
-                          // visualDensity: VisualDensity.compact,
-                          selectedBackgroundColor: colorScheme.primary
-                              .withValues(alpha: 0.18),
-                          selectedForegroundColor: AppTheme.readableAccent(
-                            colorScheme.primary,
-                            isDark: isDark,
-                          ),
-                          side: BorderSide(
-                            color: AppTheme.separator(isDark: isDark),
-                            width: 0.8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                builder: (_) {
+                  final selected = controller.selectedCategory.value;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final chip in const [
+                        ('all', 'All', CupertinoIcons.square_grid_2x2),
+                        ('favorites', 'Favorites', CupertinoIcons.star_fill),
+                        ('fitness', 'Fitness', CupertinoIcons.bolt_fill),
+                        ('work', 'Work', CupertinoIcons.briefcase_fill),
+                      ])
+                        ChoiceChip(
+                          key: Key('activity-filter-${chip.$1}'),
+                          avatar: Icon(chip.$3, size: 15),
+                          label: Text(chip.$2),
+                          selected: selected == chip.$1,
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            controller.setCategory(chip.$1);
+                          },
                         ),
-                      ),
-                    ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 22),
 
@@ -455,21 +495,54 @@ class ActivityListScreen extends StatelessWidget {
                               // Card Top: Name + Category badge + Menu
                               Row(
                                 children: [
+                                  // Gene - Dec, 26, 2026: use Wrap for routine title and category badge so adding the favorite star never overflows at 320px @ 2.0x
+                                  // Expanded(
+                                  //   child: Row(
+                                  //     children: [
+                                  //       Flexible(
+                                  //         child: Text(
+                                  //           sequence.name,
+                                  //           style: textTheme.titleMedium
+                                  //               ?.copyWith(
+                                  //                 fontWeight: FontWeight.w700,
+                                  //                 letterSpacing: -0.2,
+                                  //               ),
+                                  //           overflow: TextOverflow.ellipsis,
+                                  //         ),
+                                  //       ),
+                                  //       const SizedBox(width: 8),
+                                  //       _buildSmallCategoryBadge(
+                                  //         switch (sequence.category
+                                  //             .toLowerCase()) {
+                                  //           'fitness' => 'FITNESS',
+                                  //           'work' => 'WORK',
+                                  //           _ => 'CUSTOM',
+                                  //         },
+                                  //         AppTheme.readableAccent(
+                                  //           categoryColor,
+                                  //           isDark: isDark,
+                                  //         ),
+                                  //       ),
+                                  //     ],
+                                  //   ),
+                                  // ),
                                   Expanded(
-                                    child: Row(
+                                    child: Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 8,
+                                      runSpacing: 4,
                                       children: [
-                                        Flexible(
-                                          child: Text(
-                                            sequence.name,
-                                            style: textTheme.titleMedium
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  letterSpacing: -0.2,
-                                                ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                        Text(
+                                          sequence.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.titleMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                letterSpacing: -0.2,
+                                              ),
                                         ),
-                                        const SizedBox(width: 8),
                                         _buildSmallCategoryBadge(
                                           switch (sequence.category
                                               .toLowerCase()) {
@@ -484,6 +557,39 @@ class ActivityListScreen extends StatelessWidget {
                                         ),
                                       ],
                                     ),
+                                  ),
+                                  // Gene - Dec, 26, 2026: favorite star button on each routine card
+                                  IconButton(
+                                    key: Key(
+                                      'activity-favorite-${sequence.id}',
+                                    ),
+                                    tooltip:
+                                        sequence.isFavorite
+                                            ? 'Remove ${sequence.name} from favorites'
+                                            : 'Favorite ${sequence.name}',
+                                    icon: Icon(
+                                      sequence.isFavorite
+                                          ? CupertinoIcons.star_fill
+                                          : CupertinoIcons.star,
+                                      size: 19,
+                                      color:
+                                          sequence.isFavorite
+                                              ? AppTheme.readableAccent(
+                                                AppTheme.iosOrange,
+                                                isDark: isDark,
+                                              )
+                                              : colorScheme.onSurfaceVariant,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      unawaited(
+                                        controller.toggleFavorite(sequence),
+                                      );
+                                    },
                                   ),
                                   PopupMenuButton<_RoutineAction>(
                                     icon: Icon(
@@ -507,8 +613,15 @@ class ActivityListScreen extends StatelessWidget {
                                             originalIndex,
                                           );
                                         case _RoutineAction.share:
-                                          controller.exportSequenceToClipboard(
-                                            sequence,
+                                          // Gene - Dec, 26, 2026: open unified Share / QR sheet instead of clipboard-only export
+                                          // controller.exportSequenceToClipboard(
+                                          //   sequence,
+                                          // );
+                                          unawaited(
+                                            ShareItemSheet.show(
+                                              context,
+                                              PortableItem.routine(sequence),
+                                            ),
                                           );
                                         case _RoutineAction.delete:
                                           _showDeleteDialog(
@@ -1157,6 +1270,15 @@ class ActivityListScreen extends StatelessWidget {
     );
   }
 
+  // Gene - Dec, 26, 2026: delegate to reusable StatsBottomSheet with streaks, 7-day chart, and mode filters
+  void _showStatsBottomSheet(
+    BuildContext context,
+    ActivityListController controller,
+  ) {
+    unawaited(StatsBottomSheet.show(context));
+  }
+
+  /* Previous inline stats modal replaced by StatsBottomSheet (Dec 26, 2026):
   void _showStatsBottomSheet(
     BuildContext context,
     ActivityListController controller,
@@ -1506,6 +1628,7 @@ class ActivityListScreen extends StatelessWidget {
           ),
     );
   }
+  */
 
   Future<void> _showEditDialog(
     BuildContext context,

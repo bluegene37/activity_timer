@@ -27,19 +27,42 @@ class ActivityListController {
   final selectedCategory = signal('all'); // 'all', 'fitness', 'work'
   final searchQuery = signal('');
 
+  // Gene - Dec, 26, 2026: support favorites filter and pin starred routines to the top
+  // List<TimerSequence> get filteredSequences {
+  //   return sequences.where((seq) {
+  //     final matchesCategory =
+  //         selectedCategory.value == 'all' ||
+  //         seq.category.toLowerCase() == selectedCategory.value.toLowerCase();
+  //     final query = searchQuery.value.trim().toLowerCase();
+  //     final matchesSearch =
+  //         query.isEmpty ||
+  //         seq.name.toLowerCase().contains(query) ||
+  //         (seq.description != null &&
+  //             seq.description!.toLowerCase().contains(query));
+  //     return matchesCategory && matchesSearch;
+  //   }).toList();
+  // }
   List<TimerSequence> get filteredSequences {
-    return sequences.where((seq) {
-      final matchesCategory =
-          selectedCategory.value == 'all' ||
-          seq.category.toLowerCase() == selectedCategory.value.toLowerCase();
-      final query = searchQuery.value.trim().toLowerCase();
-      final matchesSearch =
-          query.isEmpty ||
-          seq.name.toLowerCase().contains(query) ||
-          (seq.description != null &&
-              seq.description!.toLowerCase().contains(query));
-      return matchesCategory && matchesSearch;
-    }).toList();
+    final category = selectedCategory.value.toLowerCase();
+    final query = searchQuery.value.trim().toLowerCase();
+    final matched =
+        sequences.where((seq) {
+          final matchesCategory = switch (category) {
+            'all' => true,
+            'favorites' => seq.isFavorite,
+            _ => seq.category.toLowerCase() == category,
+          };
+          final matchesSearch =
+              query.isEmpty ||
+              seq.name.toLowerCase().contains(query) ||
+              (seq.description != null &&
+                  seq.description!.toLowerCase().contains(query));
+          return matchesCategory && matchesSearch;
+        }).toList();
+    return [
+      ...matched.where((seq) => seq.isFavorite),
+      ...matched.where((seq) => !seq.isFavorite),
+    ];
   }
 
   void onInit() {
@@ -76,6 +99,21 @@ class ActivityListController {
 
   void setSearchQuery(String query) {
     searchQuery.value = query;
+  }
+
+  // Gene - Dec, 26, 2026: toggle favorite star on a routine and refresh OS quick actions
+  Future<void> toggleFavorite(TimerSequence sequence) async {
+    sequence.isFavorite = !sequence.isFavorite;
+    try {
+      await _databaseService.updateActivitySequence(sequence);
+      sequences.value = List.of(sequences);
+      unawaited(LiveSurfaceCoordinator().syncQuickActions(routines: sequences));
+    } catch (e) {
+      UiMessenger().showMessage(
+        'Failed to update favorite: $e',
+        title: 'Error',
+      );
+    }
   }
 
   Future<void> addPresetTemplate(TimerSequence template) async {
@@ -348,6 +386,8 @@ class ActivityListController {
       preparationSeconds: prepSeconds ?? sequence.preparationSeconds,
       timers: sequence.timers,
       defaultLoopEnabled: sequence.defaultLoopEnabled,
+      targetRounds: sequence.effectiveRounds,
+      isFavorite: sequence.isFavorite,
       createdAt: sequence.createdAt,
       updatedAt: DateTime.now(),
     );

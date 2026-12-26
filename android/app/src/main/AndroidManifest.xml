@@ -60,6 +60,13 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Gene - Dec, 26, 2026: accept activitytimer:// deep links for offline QR import and live timer reopen -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="activitytimer" />
+            </intent-filter>
         </activity>
         <!-- Gene - Nov, 15, 2026: Registered flutter_local_notifications receivers (required by plugin v16+) so scheduled alarms fire and survive reboot on Activity, Brew, and Interval timers. -->
         <receiver
@@ -82,6 +89,16 @@
         <receiver
             android:exported="false"
             android:name=".LiveTimerActionReceiver" />
+        <!-- Gene - Dec, 26, 2026: FileProvider for sharing offline backup and recipe JSON files -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

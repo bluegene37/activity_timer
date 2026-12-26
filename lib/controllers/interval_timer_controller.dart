@@ -14,6 +14,56 @@ class IntervalTimerController {
   // Reactive variables
   final intervalTimers = listSignal<IntervalTimer>([]);
   final isLoading = signal(true);
+  // Gene - Dec, 26, 2026: search, mode/status filter, and favorites support for interval timers
+  final searchQuery = signal('');
+  final selectedFilter = signal(
+    'all',
+  ); // all, favorites, armed, interval, fixed
+
+  List<IntervalTimer> get filteredTimers {
+    final query = searchQuery.value.trim().toLowerCase();
+    final filter = selectedFilter.value;
+    final matched =
+        intervalTimers.where((timer) {
+          final matchesFilter = switch (filter) {
+            'favorites' => timer.isFavorite,
+            'armed' => timer.isActive,
+            'interval' => !timer.isPointInTime,
+            'fixed' => timer.isPointInTime,
+            _ => true,
+          };
+          if (!matchesFilter) return false;
+          if (query.isEmpty) return true;
+          return timer.name.toLowerCase().contains(query) ||
+              timer.intervalString.toLowerCase().contains(query) ||
+              timer.recurrenceLabel.toLowerCase().contains(query);
+        }).toList();
+    return [
+      ...matched.where((t) => t.isFavorite),
+      ...matched.where((t) => !t.isFavorite),
+    ];
+  }
+
+  void setSearchQuery(String query) {
+    searchQuery.value = query;
+  }
+
+  void setFilter(String filter) {
+    selectedFilter.value = filter;
+  }
+
+  Future<void> toggleFavorite(IntervalTimer timer) async {
+    timer.isFavorite = !timer.isFavorite;
+    try {
+      await _databaseService.updateIntervalTimer(timer);
+      intervalTimers.value = List.of(intervalTimers);
+    } catch (e) {
+      UiMessenger().showMessage(
+        'Failed to update favorite: $e',
+        title: 'Error',
+      );
+    }
+  }
 
   void onInit() {
     loadIntervalTimers();

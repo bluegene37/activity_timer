@@ -54,6 +54,25 @@ class AppController {
     visualPulseEnabled.value = _settings.visualPulseEnabled;
   }
 
+  // Gene - Dec, 26, 2026: refresh all reactive signals from AppSettings after backup restore
+  void syncFromSettings() {
+    themeMode.value = _settings.themeMode;
+    themeColor.value = _settings.themeColor;
+    soundEnabled.value = _settings.soundEnabled;
+    vibrationEnabled.value = _settings.vibrationEnabled;
+    defaultAlarmSound.value = _settings.defaultAlarmSound;
+    themeStyle.value = _settings.themeStyle;
+    countdownBeepsEnabled.value = _settings.countdownBeepsEnabled;
+    halfwayWarningEnabled.value = _settings.halfwayWarningEnabled;
+    voiceCoachingEnabled.value = _settings.voiceCoachingEnabled;
+    voiceSpeechRate.value = _settings.voiceSpeechRate;
+    visualPulseEnabled.value = _settings.visualPulseEnabled;
+  }
+
+  Future<void> reloadFromSettings() async {
+    await _loadSettings();
+  }
+
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode.value = mode;
     await _settings.setThemeMode(mode);

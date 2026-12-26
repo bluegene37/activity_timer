@@ -122,6 +122,22 @@ class BrewStep extends HiveObject {
 
 @HiveType(typeId: 8)
 class BrewRecipe extends HiveObject {
+  // Gene - Dec, 26, 2026: add isFavorite flag on BrewRecipe for pinning and quick actions
+  // BrewRecipe({
+  //   String? id,
+  //   required this.name,
+  //   required this.method,
+  //   required this.doseGrams,
+  //   required this.ratio,
+  //   required this.steps,
+  //   this.notes,
+  //   String? alarmSoundName,
+  //   DateTime? createdAt,
+  //   DateTime? updatedAt,
+  // }) : id = id ?? const Uuid().v4(),
+  //      alarmSoundName = alarmSoundName ?? AlarmSound.bell.name,
+  //      createdAt = createdAt ?? DateTime.now(),
+  //      updatedAt = updatedAt ?? DateTime.now();
   BrewRecipe({
     String? id,
     required this.name,
@@ -131,6 +147,7 @@ class BrewRecipe extends HiveObject {
     required this.steps,
     this.notes,
     String? alarmSoundName,
+    this.isFavorite = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : id = id ?? const Uuid().v4(),
@@ -147,10 +164,11 @@ class BrewRecipe extends HiveObject {
     ratio: (json['ratio'] as num?)?.toDouble() ?? 16,
     steps: [
       for (final step in json['steps'] as List<dynamic>? ?? const [])
-        BrewStep.fromJson(Map<String, dynamic>.from(step as Map)),
+        if (step is Map) BrewStep.fromJson(Map<String, dynamic>.from(step)),
     ],
     notes: json['notes'] as String?,
     alarmSoundName: json['alarmSoundName'] as String?,
+    isFavorite: json['isFavorite'] as bool? ?? false,
     createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
   );
@@ -184,6 +202,10 @@ class BrewRecipe extends HiveObject {
 
   @HiveField(9)
   DateTime updatedAt;
+
+  // Gene - Dec, 26, 2026: Hive field 10 for pinning favorite brew recipes
+  @HiveField(10)
+  bool isFavorite;
 
   AlarmSound get alarmSound => AlarmSound.fromString(alarmSoundName);
 
@@ -279,6 +301,7 @@ class BrewRecipe extends HiveObject {
     List<BrewStep>? steps,
     String? notes,
     String? alarmSoundName,
+    bool? isFavorite,
   }) => BrewRecipe(
     id: id,
     name: name ?? this.name,
@@ -288,6 +311,7 @@ class BrewRecipe extends HiveObject {
     steps: steps ?? this.steps,
     notes: notes ?? this.notes,
     alarmSoundName: alarmSoundName ?? this.alarmSoundName,
+    isFavorite: isFavorite ?? this.isFavorite,
     createdAt: createdAt,
   );
 
@@ -313,6 +337,7 @@ class BrewRecipe extends HiveObject {
     'steps': [for (final step in steps) step.toJson()],
     'notes': notes,
     'alarmSoundName': alarmSoundName,
+    'isFavorite': isFavorite,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };

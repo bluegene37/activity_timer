@@ -132,13 +132,27 @@ class LiveSurfaceCoordinator {
     _manualRevision.value = _manualRevision.value + 1;
   }
 
+  // Gene - Dec, 26, 2026: prefer starred routine and starred brew for OS quick actions
+  // Future<void> syncQuickActions({
+  //   List<TimerSequence>? routines,
+  //   List<BrewRecipe>? brews,
+  // }) async {
+  //   final topRoutine =
+  //       routines != null && routines.isNotEmpty ? routines.first : null;
+  //   final topBrew = brews != null && brews.isNotEmpty ? brews.first : null;
   Future<void> syncQuickActions({
     List<TimerSequence>? routines,
     List<BrewRecipe>? brews,
   }) async {
     final topRoutine =
-        routines != null && routines.isNotEmpty ? routines.first : null;
-    final topBrew = brews != null && brews.isNotEmpty ? brews.first : null;
+        routines == null || routines.isEmpty
+            ? null
+            : (routines.where((r) => r.isFavorite).firstOrNull ??
+                routines.first);
+    final topBrew =
+        brews == null || brews.isEmpty
+            ? null
+            : (brews.where((b) => b.isFavorite).firstOrNull ?? brews.first);
     final next = QuickActionCatalog(
       topRoutineId: routines != null ? topRoutine?.id : _catalog.topRoutineId,
       topRoutineName:

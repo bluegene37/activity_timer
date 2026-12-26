@@ -413,6 +413,17 @@ class DatabaseService {
 
   Future<void> clearSessionHistory() async => (await _history).clear();
 
+  // Gene - Dec, 26, 2026: clear all five user data boxes for full-backup replace restore
+  Future<void> clearAllUserData() async {
+    await Future.wait([
+      (await _sequences).clear(),
+      (await _brewRecipes).clear(),
+      (await _brewLogs).clear(),
+      (await _intervalTimers).clear(),
+      (await _history).clear(),
+    ]);
+  }
+
   // PRESET TEMPLATE METHODS
 
   /// Built-in routines offered in the "Add preset" sheet.

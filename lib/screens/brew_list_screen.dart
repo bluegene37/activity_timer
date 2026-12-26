@@ -4,14 +4,16 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:signals/signals_flutter.dart';
 
-// Gene - Dec, 26, 2026: import brew dial-in journal sheet
+// Gene - Dec, 26, 2026: import brew dial-in journal sheet and cross-mode share/import sheets
 import '../components/brew_dial_in_sheet.dart';
+import '../components/share_import_sheets.dart';
 import '../controllers/brew_controller.dart';
 import '../models/brew_recipe.dart';
 import '../routes/app_pages.dart';
 import '../routes/app_routes.dart';
 import '../services/database_service.dart';
 import '../services/locator.dart';
+import '../services/portable_codec.dart';
 import '../services/ui_messenger.dart';
 // Gene - Nov, 14, 2026: Import AppTheme for contrast-safe foreground color on accent fills.
 import '../theme/app_theme.dart';
@@ -216,6 +218,23 @@ class BrewListScreen extends StatelessWidget {
                           ],
                         ),
                       ),
+                      // Gene - Dec, 26, 2026: import shared brew recipe from .json file or link
+                      IconButton(
+                        key: const Key('brew-import-btn'),
+                        tooltip: 'Import Brew Recipe',
+                        icon: Icon(
+                          CupertinoIcons.square_arrow_down,
+                          color: colorScheme.onSurfaceVariant,
+                          size: 22,
+                        ),
+                        onPressed:
+                            () => unawaited(
+                              ImportItemSheet.show(
+                                context,
+                                hintKind: PortableItemKind.brew,
+                              ),
+                            ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -224,8 +243,101 @@ class BrewListScreen extends StatelessWidget {
                     icon: const Icon(CupertinoIcons.book, size: 16),
                     label: const Text('Brew Library'),
                   ),
-                  const SizedBox(height: 20),
-                  for (final recipe in controller.recipes) ...[
+                  const SizedBox(height: 14),
+                  // Gene - Dec, 26, 2026: search bar and favorites/method filter chips for brew recipes
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.paperRaised,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.hairline, width: 0.8),
+                    ),
+                    child: TextField(
+                      key: const Key('brew-search-field'),
+                      onChanged: controller.setSearchQuery,
+                      style: TextStyle(fontSize: 15, color: palette.ink),
+                      decoration: InputDecoration(
+                        hintText: 'Search brews...',
+                        hintStyle: TextStyle(
+                          fontSize: 15,
+                          color: palette.inkSoft,
+                        ),
+                        prefixIcon: Icon(
+                          CupertinoIcons.search,
+                          color: palette.inkSoft,
+                          size: 18,
+                        ),
+                        filled: false,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        key: const Key('brew-filter-all'),
+                        label: const Text('All'),
+                        selected:
+                            !controller.favoritesOnly.value &&
+                            controller.selectedMethod.value == null,
+                        onSelected: (_) {
+                          controller.setFavoritesOnly(false);
+                          controller.setMethodFilter(null);
+                        },
+                      ),
+                      ChoiceChip(
+                        key: const Key('brew-filter-favorites'),
+                        avatar: const Icon(CupertinoIcons.star_fill, size: 14),
+                        label: const Text('Favorites'),
+                        selected: controller.favoritesOnly.value,
+                        onSelected: (selected) {
+                          controller.setFavoritesOnly(selected);
+                          if (selected) controller.setMethodFilter(null);
+                        },
+                      ),
+                      for (final method in BrewMethod.values)
+                        ChoiceChip(
+                          key: Key('brew-filter-${method.name}'),
+                          label: Text(
+                            method == BrewMethod.kalita
+                                ? 'Kalita'
+                                : method.displayName,
+                          ),
+                          selected:
+                              !controller.favoritesOnly.value &&
+                              controller.selectedMethod.value == method,
+                          onSelected: (selected) {
+                            controller.setFavoritesOnly(false);
+                            controller.setMethodFilter(
+                              selected ? method : null,
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  if (controller.recipes.isNotEmpty &&
+                      controller.filteredRecipes.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: Text(
+                          'No brew recipes match your filter.',
+                          style: TextStyle(color: palette.inkSoft),
+                        ),
+                      ),
+                    ),
+                  // Gene - Dec, 26, 2026: render filtered, favorites-first brew recipes with star and Share/QR actions
+                  // for (final recipe in controller.recipes) ...[
+                  for (final recipe in controller.filteredRecipes) ...[
                     Builder(
                       builder: (context) {
                         final latestLog =
@@ -256,7 +368,70 @@ class BrewListScreen extends StatelessWidget {
                                           ),
                                         ),
                                       ),
-                                      // Gene - Dec, 26, 2026: open recipe dial-in journal history sheet
+                                      IconButton(
+                                        key: Key('brew-favorite-${recipe.id}'),
+                                        tooltip:
+                                            recipe.isFavorite
+                                                ? 'Remove ${recipe.name} from favorites'
+                                                : 'Favorite ${recipe.name}',
+                                        icon: Icon(
+                                          recipe.isFavorite
+                                              ? CupertinoIcons.star_fill
+                                              : CupertinoIcons.star,
+                                          size: 19,
+                                        ),
+                                        color:
+                                            recipe.isFavorite
+                                                ? palette.lead
+                                                : palette.inkSoft,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
+                                        ),
+                                        onPressed:
+                                            () => unawaited(
+                                              controller.toggleFavorite(recipe),
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${recipe.method.displayName} · '
+                                    '${recipe.doseGrams.toStringAsFixed(0)}g · '
+                                    '1:${_ratio(recipe.ratio)} · '
+                                    '${recipe.totalWaterGrams}g · '
+                                    '${_duration(recipe.totalSeconds)}',
+                                    style: TextStyle(color: palette.inkSoft),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${recipe.pourCount} pours · '
+                                    'bloom ${recipe.targetGramsAt(0) ?? 0}g '
+                                    '→ ${recipe.totalWaterGrams}g',
+                                    style: TextStyle(
+                                      color: palette.inkSoft,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  if (latestLog != null) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      '★ ${latestLog.rating} · '
+                                      '${_duration(latestLog.actualSeconds)} · '
+                                      '${latestLog.tasteDirection.displayName}',
+                                      style: TextStyle(
+                                        color: palette.lead,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 2,
+                                    runSpacing: 2,
+                                    children: [
                                       IconButton(
                                         tooltip: 'Brew journal',
                                         icon: Icon(
@@ -279,6 +454,26 @@ class BrewListScreen extends StatelessWidget {
                                                 context: context,
                                                 recipe: recipe,
                                                 controller: controller,
+                                              ),
+                                            ),
+                                      ),
+                                      IconButton(
+                                        key: Key('brew-share-${recipe.id}'),
+                                        tooltip: 'Share ${recipe.name}',
+                                        icon: const Icon(
+                                          CupertinoIcons.share,
+                                          size: 18,
+                                        ),
+                                        color: palette.inkSoft,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
+                                        ),
+                                        onPressed:
+                                            () => unawaited(
+                                              ShareItemSheet.show(
+                                                context,
+                                                PortableItem.brew(recipe),
                                               ),
                                             ),
                                       ),
@@ -319,38 +514,6 @@ class BrewListScreen extends StatelessWidget {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    '${recipe.method.displayName} · '
-                                    '${recipe.doseGrams.toStringAsFixed(0)}g · '
-                                    '1:${_ratio(recipe.ratio)} · '
-                                    '${recipe.totalWaterGrams}g · '
-                                    '${_duration(recipe.totalSeconds)}',
-                                    style: TextStyle(color: palette.inkSoft),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${recipe.pourCount} pours · '
-                                    'bloom ${recipe.targetGramsAt(0) ?? 0}g '
-                                    '→ ${recipe.totalWaterGrams}g',
-                                    style: TextStyle(
-                                      color: palette.inkSoft,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  if (latestLog != null) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      '★ ${latestLog.rating} · '
-                                      '${_duration(latestLog.actualSeconds)} · '
-                                      '${latestLog.tasteDirection.displayName}',
-                                      style: TextStyle(
-                                        color: palette.lead,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
                                 ],
                               ),
                             ),

@@ -1,7 +1,10 @@
 // Gene - Dec, 26, 2026: unified inbound action router for OS lock-screen controls, quick actions, and Siri shortcuts
 import 'dart:async';
 
+import '../controllers/activity_list_controller.dart';
 import '../controllers/app_controller.dart';
+import '../controllers/brew_controller.dart';
+import '../controllers/interval_timer_controller.dart';
 import '../models/activity_timer.dart';
 import '../models/interval_phase.dart';
 import '../routes/app_pages.dart';
@@ -14,25 +17,31 @@ import 'database_service.dart';
 import 'interval_session_service.dart';
 import 'live_surface_service.dart';
 import 'locator.dart';
+import 'portable_codec.dart';
+import 'ui_messenger.dart';
 
 /// Handles structured launch and control actions coming from native OS surfaces
 /// (Android ongoing notification buttons, iOS Live Activity taps, iOS/Android
 /// app-icon Quick Actions, and iOS Siri AppIntents).
 class LaunchActionRouter {
+  // Gene - Dec, 26, 2026: support optional confirmImport hook for activitytimer://import deep links
   LaunchActionRouter({
     LiveSurfaceGateway? gateway,
     DatabaseService? databaseService,
     CuePlayer Function()? cuePlayerFactory,
     AlarmScheduler Function()? schedulerFactory,
+    Future<bool> Function(PortableItem item)? confirmImport,
   }) : _gateway = gateway ?? LiveSurfaceCoordinator().gateway,
        _databaseService = databaseService ?? DatabaseService(),
        _cuePlayerFactory = cuePlayerFactory,
-       _schedulerFactory = schedulerFactory;
+       _schedulerFactory = schedulerFactory,
+       _confirmImport = confirmImport;
 
   final LiveSurfaceGateway _gateway;
   final DatabaseService _databaseService;
   final CuePlayer Function()? _cuePlayerFactory;
   final AlarmScheduler Function()? _schedulerFactory;
+  final Future<bool> Function(PortableItem item)? _confirmImport;
 
   void attach() {
     _gateway.setActionHandler((action) {
@@ -81,6 +90,8 @@ class LaunchActionRouter {
         await _handleOpenBrew(payload['id'] as String?);
       case 'open_tab':
         _handleOpenTab(payload['tab'] as String?);
+      case 'import_payload':
+        await _handleImportPayload(payload['data'] as String?);
     }
   }
 
@@ -244,6 +255,76 @@ class LaunchActionRouter {
     if (locator.isRegistered<AppController>()) {
       locator<AppController>().selectedTab.value = index;
     }
+  }
+
+  // Gene - Dec, 26, 2026: decode scanned QR / activitytimer://import deep links with confirmation
+  Future<void> _handleImportPayload(String? rawToken) async {
+    if (rawToken == null || rawToken.trim().isEmpty) {
+      return;
+    }
+    final PortableItem item;
+    try {
+      item = PortableCodec.decodeDeepLinkPayload(rawToken);
+    } on PortableFormatException catch (e) {
+      UiMessenger().showMessage(e.message, title: 'Import Failed');
+      return;
+    }
+
+    final confirm =
+        _confirmImport ??
+        (PortableItem candidate) => UiMessenger().confirm(
+          title: 'Import ${candidate.kind.displayName}?',
+          message: '"${candidate.title}"\n${candidate.summary}',
+          confirmLabel: 'Import',
+        );
+    final accepted = await confirm(item);
+    if (!accepted) {
+      return;
+    }
+
+    await persistImportedItem(item);
+  }
+
+  /// Clones and saves a decoded [PortableItem] with a fresh UUID so shared
+  /// items never overwrite existing local entries.
+  Future<void> persistImportedItem(PortableItem item) async {
+    switch (item.kind) {
+      case PortableItemKind.routine:
+        final src = item.routine!;
+        final cloned = TimerSequence(
+          name: src.name,
+          description: src.description,
+          category: src.category,
+          preparationSeconds: src.preparationSeconds,
+          defaultLoopEnabled: src.defaultLoopEnabled,
+          targetRounds: src.effectiveRounds,
+          timers: [for (final t in src.timers) t.copyWith()],
+        );
+        DatabaseService.sanitizeSequenceTimers(cloned);
+        await _databaseService.createActivitySequence(cloned);
+        if (locator.isRegistered<ActivityListController>()) {
+          await locator<ActivityListController>().loadSequences();
+        }
+        _handleOpenTab('activities');
+      case PortableItemKind.brew:
+        final cloned = item.brew!.cloneAsNew();
+        await _databaseService.createBrewRecipe(cloned);
+        if (locator.isRegistered<BrewController>()) {
+          await locator<BrewController>().loadRecipes();
+        }
+        _handleOpenTab('brew');
+      case PortableItemKind.interval:
+        final cloned = item.interval!.cloneAsNew();
+        await _databaseService.createIntervalTimer(cloned);
+        if (locator.isRegistered<IntervalTimerController>()) {
+          await locator<IntervalTimerController>().loadIntervalTimers();
+        }
+        _handleOpenTab('intervals');
+    }
+    UiMessenger().showMessage(
+      'Added "${item.title}" to your ${item.kind.displayName.toLowerCase()}s.',
+      title: 'Imported',
+    );
   }
 
   String? _inferTopSessionType() {

@@ -22,6 +22,55 @@ class BrewController {
   final isLoading = signal(true);
   // Gene - Dec, 26, 2026: reactive map of most recent dial-in log per recipe id
   final latestLogsByRecipe = signal<Map<String, BrewLogEntry>>({});
+  // Gene - Dec, 26, 2026: search, method filter, and favorites filter signals for BrewListScreen
+  final searchQuery = signal('');
+  final selectedMethod = signal<BrewMethod?>(null);
+  final favoritesOnly = signal(false);
+
+  List<BrewRecipe> get filteredRecipes {
+    final query = searchQuery.value.trim().toLowerCase();
+    final method = selectedMethod.value;
+    final onlyFavs = favoritesOnly.value;
+    final matched =
+        recipes.where((recipe) {
+          if (onlyFavs && !recipe.isFavorite) return false;
+          if (method != null && recipe.method != method) return false;
+          if (query.isEmpty) return true;
+          return recipe.name.toLowerCase().contains(query) ||
+              recipe.method.displayName.toLowerCase().contains(query) ||
+              (recipe.notes?.toLowerCase().contains(query) ?? false);
+        }).toList();
+    return [
+      ...matched.where((r) => r.isFavorite),
+      ...matched.where((r) => !r.isFavorite),
+    ];
+  }
+
+  void setSearchQuery(String query) {
+    searchQuery.value = query;
+  }
+
+  void setMethodFilter(BrewMethod? method) {
+    selectedMethod.value = method;
+  }
+
+  void setFavoritesOnly(bool only) {
+    favoritesOnly.value = only;
+  }
+
+  Future<void> toggleFavorite(BrewRecipe recipe) async {
+    recipe.isFavorite = !recipe.isFavorite;
+    try {
+      await _databaseService.updateBrewRecipe(recipe);
+      recipes.value = List.of(recipes);
+      unawaited(LiveSurfaceCoordinator().syncQuickActions(brews: recipes));
+    } catch (e) {
+      UiMessenger().showMessage(
+        'Failed to update favorite: $e',
+        title: 'Error',
+      );
+    }
+  }
 
   /// The recipe a brand-new brew starts from: one bloom, one pour, a drawdown.
   static BrewRecipe starterRecipe() => BrewRecipe(

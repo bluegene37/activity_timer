@@ -72,6 +72,17 @@ final class LiveSurfaceBridge {
     }
     let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
     let queryItems = components?.queryItems ?? []
+    // Gene - Dec, 26, 2026: handle activitytimer://import?d=... QR deep links
+    if url.host?.lowercased() == "import" {
+      if let data = queryItems.first(where: { $0.name == "d" })?.value, !data.isEmpty {
+        enqueueLaunchAction([
+          "action": "import_payload",
+          "data": data,
+        ])
+        return true
+      }
+      return false
+    }
     let type = queryItems.first(where: { $0.name == "type" })?.value ?? "activity"
     let id = queryItems.first(where: { $0.name == "id" })?.value ?? ""
     var payload: [String: Any] = [

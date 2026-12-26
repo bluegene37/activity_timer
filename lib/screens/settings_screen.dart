@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:signals/signals_flutter.dart';
 
 import '../components/color_selector.dart';
+// Gene - Dec, 26, 2026: import StatsBottomSheet for Settings Stats & History entry
+import '../components/stats_bottom_sheet.dart';
 import '../controllers/app_controller.dart';
 import '../controllers/settings_controller.dart';
 import '../models/settings.dart';
@@ -1353,6 +1355,164 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ),
                         ),
                       ],
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              // Gene - Dec, 26, 2026: Data & Backup section for Stats & History plus offline full-app backup/restore
+              _buildSectionHeader('Data & Backup', textTheme),
+              const SizedBox(height: 10),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppTheme.cardBackground(isDark: isDark),
+                  borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                  border: Border.all(
+                    color: AppTheme.separator(isDark: isDark),
+                    width: 0.8,
+                  ),
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        key: const Key('settings-stats-history'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          CupertinoIcons.chart_bar_fill,
+                          color: AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: isDark,
+                          ),
+                        ),
+                        title: Text(
+                          'Stats & History',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Streaks, 7-day chart, mode totals, and CSV export',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall,
+                        ),
+                        trailing: Icon(
+                          CupertinoIcons.chevron_right,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          unawaited(StatsBottomSheet.show(context));
+                        },
+                      ),
+                      Divider(
+                        height: 1,
+                        color: AppTheme.separator(isDark: isDark),
+                      ),
+                      ListTile(
+                        key: const Key('settings-export-backup'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          CupertinoIcons.share,
+                          color: AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: isDark,
+                          ),
+                        ),
+                        title: Text(
+                          'Export Full Backup',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Save routines, brews, logs, alerts, and history (.json)',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall,
+                        ),
+                        trailing: IconButton(
+                          key: const Key('settings-copy-backup'),
+                          tooltip: 'Copy backup JSON',
+                          icon: Icon(
+                            CupertinoIcons.doc_on_doc,
+                            size: 20,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(controller.copyFullBackupToClipboard());
+                          },
+                        ),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          unawaited(controller.exportFullBackup());
+                        },
+                      ),
+                      Divider(
+                        height: 1,
+                        color: AppTheme.separator(isDark: isDark),
+                      ),
+                      ListTile(
+                        key: const Key('settings-restore-backup'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          CupertinoIcons.arrow_down_doc,
+                          color: AppTheme.readableAccent(
+                            colorScheme.primary,
+                            isDark: isDark,
+                          ),
+                        ),
+                        title: Text(
+                          'Restore Backup',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Merge or replace from a saved .json backup file',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall,
+                        ),
+                        trailing: IconButton(
+                          key: const Key('settings-paste-backup'),
+                          tooltip: 'Paste backup JSON',
+                          icon: Icon(
+                            CupertinoIcons.doc_on_clipboard,
+                            size: 20,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(controller.startRestoreFromPaste());
+                          },
+                        ),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          unawaited(controller.startRestoreFromFile());
+                        },
+                      ),
                     ],
                   ),
                 ),

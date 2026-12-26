@@ -93,6 +93,25 @@ class IntervalTimer extends HiveObject {
   //   updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
   //   alarmSoundName: json['alarmSoundName'] as String?,
   // );
+  // Gene - Dec, 26, 2026: add isFavorite flag on IntervalTimer for pinning schedules
+  // IntervalTimer({
+  //   String? id,
+  //   required this.name,
+  //   required this.startTime,
+  //   required this.endTime,
+  //   required this.intervalValue,
+  //   required this.intervalType,
+  //   this.isActive = false,
+  //   DateTime? createdAt,
+  //   DateTime? updatedAt,
+  //   String? alarmSoundName,
+  //   this.isPointInTime = false,
+  //   List<int>? activeDays,
+  // }) : id = id ?? const Uuid().v4(),
+  //      createdAt = createdAt ?? DateTime.now(),
+  //      updatedAt = updatedAt ?? DateTime.now(),
+  //      alarmSoundName = alarmSoundName ?? AlarmSound.beep.name,
+  //      activeDays = activeDays ?? const <int>[1, 2, 3, 4, 5, 6, 7];
   IntervalTimer({
     String? id,
     required this.name,
@@ -106,6 +125,7 @@ class IntervalTimer extends HiveObject {
     String? alarmSoundName,
     this.isPointInTime = false,
     List<int>? activeDays,
+    this.isFavorite = false,
   }) : id = id ?? const Uuid().v4(),
        createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? DateTime.now(),
@@ -121,7 +141,7 @@ class IntervalTimer extends HiveObject {
         DateTime.tryParse(json['startTime'] as String? ?? '') ?? DateTime.now(),
     endTime:
         DateTime.tryParse(json['endTime'] as String? ?? '') ?? DateTime.now(),
-    intervalValue: json['intervalValue'] as int? ?? 1,
+    intervalValue: (json['intervalValue'] as num?)?.toInt() ?? 1,
     intervalType: IntervalType.values.firstWhere(
       (t) => t.name == json['intervalType'],
       orElse: () => IntervalType.hour,
@@ -133,6 +153,7 @@ class IntervalTimer extends HiveObject {
     isPointInTime: json['isPointInTime'] as bool? ?? false,
     activeDays:
         (json['activeDays'] as List?)?.map((e) => (e as num).toInt()).toList(),
+    isFavorite: json['isFavorite'] as bool? ?? false,
   );
 
   @HiveField(0)
@@ -171,6 +192,10 @@ class IntervalTimer extends HiveObject {
 
   @HiveField(11)
   List<int> activeDays;
+
+  // Gene - Dec, 26, 2026: Hive field 12 for pinning favorite interval alerts
+  @HiveField(12)
+  bool isFavorite;
 
   /// Seconds between two consecutive alarms.
   int get intervalInSeconds => intervalType.secondsFor(intervalValue);
@@ -351,5 +376,19 @@ class IntervalTimer extends HiveObject {
     'alarmSoundName': alarmSoundName,
     'isPointInTime': isPointInTime,
     'activeDays': activeDays,
+    'isFavorite': isFavorite,
   };
+
+  // Gene - Dec, 26, 2026: clone shared interval alert with fresh id and disarmed default
+  IntervalTimer cloneAsNew({String? name}) => IntervalTimer(
+    name: name ?? this.name,
+    startTime: startTime,
+    endTime: endTime,
+    intervalValue: intervalValue,
+    intervalType: intervalType,
+    isActive: false,
+    alarmSoundName: alarmSoundName,
+    isPointInTime: isPointInTime,
+    activeDays: List<int>.of(activeDays),
+  );
 }

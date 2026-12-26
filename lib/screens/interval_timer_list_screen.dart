@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:signals/signals_flutter.dart';
 
+// Gene - Dec, 26, 2026: import cross-mode Share/Import sheets and PortableCodec
+import '../components/share_import_sheets.dart';
 import '../controllers/interval_timer_controller.dart';
 import '../models/alarm_sound.dart';
 import '../models/interval_timer.dart';
@@ -15,6 +17,7 @@ import '../services/database_service.dart';
 // Gene - Dec, 22, 2026: read active session state so running cards show up clearly in the list
 import '../services/interval_session_service.dart';
 import '../services/locator.dart';
+import '../services/portable_codec.dart';
 import '../services/ui_messenger.dart';
 import '../theme/app_theme.dart';
 
@@ -156,9 +159,99 @@ class IntervalTimerListScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Gene - Dec, 26, 2026: import shared interval timer from .json file or link
+                  IconButton(
+                    key: const Key('intervals-import-btn'),
+                    tooltip: 'Import Interval Timer',
+                    icon: Icon(
+                      CupertinoIcons.square_arrow_down,
+                      color: colorScheme.onSurfaceVariant,
+                      size: 22,
+                    ),
+                    onPressed:
+                        () => unawaited(
+                          ImportItemSheet.show(
+                            context,
+                            hintKind: PortableItemKind.interval,
+                          ),
+                        ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 16),
+
+              // Gene - Dec, 26, 2026: search bar and status/mode/favorites chips for interval timers
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppTheme.cardBackground(isDark: isDark),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppTheme.separator(isDark: isDark),
+                    width: 0.8,
+                  ),
+                ),
+                child: TextField(
+                  key: const Key('intervals-search-field'),
+                  onChanged: controller.setSearchQuery,
+                  style: TextStyle(fontSize: 15, color: colorScheme.onSurface),
+                  decoration: InputDecoration(
+                    hintText: 'Search interval timers...',
+                    hintStyle: TextStyle(
+                      fontSize: 15,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    prefixIcon: Icon(
+                      CupertinoIcons.search,
+                      color: colorScheme.onSurfaceVariant,
+                      size: 18,
+                    ),
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SignalBuilder(
+                builder: (_) {
+                  final selected = controller.selectedFilter.value;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final chip in const [
+                        ('all', 'All'),
+                        ('favorites', 'Favorites'),
+                        ('armed', 'Armed'),
+                        ('interval', 'Interval'),
+                        ('fixed', 'Fixed Time'),
+                      ])
+                        ChoiceChip(
+                          key: Key('interval-filter-${chip.$1}'),
+                          avatar:
+                              chip.$1 == 'favorites'
+                                  ? const Icon(
+                                    CupertinoIcons.star_fill,
+                                    size: 14,
+                                  )
+                                  : null,
+                          label: Text(chip.$2),
+                          selected: selected == chip.$1,
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            controller.setFilter(chip.$1);
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
 
               // Gene - Oct, 06, 2026: Use Wrap with full width so "Your Interval Timers" is not truncated beside Quick Presets, and cleanly wraps without RenderFlex overflow at accessibility text scales.
               // // Old implementation wrapped both header and button in Flexible(flex: 1), capping each to 50% width and truncating "Your Interval Timers":
@@ -322,14 +415,32 @@ class IntervalTimerListScreen extends StatelessWidget {
                     );
                   }
 
+                  // Gene - Dec, 26, 2026: render filtered favorites-first timers with empty-filter message
+                  final visibleTimers = controller.filteredTimers;
+                  if (visibleTimers.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Text(
+                          'No interval timers match your filter.',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
                   return ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: controller.intervalTimers.length,
+                    // itemCount: controller.intervalTimers.length,
+                    itemCount: visibleTimers.length,
                     separatorBuilder:
                         (context, index) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
-                      final timer = controller.intervalTimers[index];
+                      // final timer = controller.intervalTimers[index];
+                      final timer = visibleTimers[index];
                       final timeFormat = DateFormat('h:mm a');
                       // Gene - Dec, 22, 2026: highlight the card border and background while the timer is running or paused
                       final isFocusedSession = activeSessionId == timer.id;
@@ -445,220 +556,143 @@ class IntervalTimerListScreen extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  // Gene - Nov, 8, 2026: Added armed CupertinoSwitch on each IntervalTimer card so schedules and time alerts can be armed/disarmed in one tap.
-                                  // Row(
-                                  //   children: [
-                                  //     IconButton(
-                                  // Gene - Nov, 14, 2026: Label armed switch and Edit/Delete IconButtons for WCAG and enforce >=44x44pt hit targets.
-                                  //     IconButton(
-                                  //       icon: Icon(
-                                  //         CupertinoIcons.pencil,
-                                  //         size: 18,
-                                  //         color: colorScheme.onSurfaceVariant,
-                                  //       ),
-                                  //       constraints: const BoxConstraints(),
-                                  //       padding: EdgeInsets.zero,
-                                  //       onPressed:
-                                  //           () => _editIntervalTimer(timer),
-                                  //     ),
-                                  //     const SizedBox(width: 14),
-                                  //     IconButton(
-                                  //       icon: Icon(
-                                  //         CupertinoIcons.trash,
-                                  //         size: 18,
-                                  //         color: colorScheme.onSurfaceVariant,
-                                  //       ),
-                                  //       constraints: const BoxConstraints(),
-                                  //       padding: EdgeInsets.zero,
-                                  //       onPressed: () async {
-                                  //         final confirm = await showDialog<
-                                  //           bool
-                                  //         >(
-                                  //           context: context,
-                                  //           builder:
-                                  //               (dialogContext) => AlertDialog(
-                                  //                 shape: RoundedRectangleBorder(
-                                  //                   borderRadius:
-                                  //                       BorderRadius.circular(
-                                  //                         18,
-                                  //                       ),
-                                  //                 ),
-                                  //                 title: const Text(
-                                  //                   'Delete Interval Timer',
-                                  //                 ),
-                                  //                 content: Text(
-                                  //                   'Are you sure you want to delete "${timer.name}"?',
-                                  //                 ),
-                                  //                 actions: [
-                                  //                   TextButton(
-                                  //                     onPressed:
-                                  //                         () => Navigator.pop(
-                                  //                           dialogContext,
-                                  //                           false,
-                                  //                         ),
-                                  //                     child: const Text(
-                                  //                       'Cancel',
-                                  //                     ),
-                                  //                   ),
-                                  //                   TextButton(
-                                  //                     onPressed:
-                                  //                         () => Navigator.pop(
-                                  //                           dialogContext,
-                                  //                           true,
-                                  //                         ),
-                                  //                     child: const Text(
-                                  //                       'Delete',
-                                  //                       style: TextStyle(
-                                  //                         color: Colors.red,
-                                  //                         fontWeight:
-                                  //                             FontWeight.bold,
-                                  //                       ),
-                                  //                     ),
-                                  //                   ),
-                                  //                 ],
-                                  //               ),
-                                  //         );
-                                  //         if (confirm == true) {
-                                  //           unawaited(
-                                  //             controller.deleteIntervalTimer(
-                                  //               timer.id,
-                                  //             ),
-                                  //           );
-                                  //         }
-                                  //       },
-                                  //     ),
-                                  //   ],
-                                  // ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      // Gene - Dec, 22, 2026: remove card toggle switch; use Start and Stop buttons instead
-                                      // MergeSemantics(
-                                      //   child: Semantics(
-                                      //     container: true,
-                                      //     label: 'Arm ${timer.name}',
-                                      //     toggled: timer.isActive,
-                                      //     child: Transform.scale(
-                                      //       scale: 0.82,
-                                      //       child: CupertinoSwitch(
-                                      //         key: Key(
-                                      //           'interval-armed-switch-${timer.id}',
-                                      //         ),
-                                      //         value: timer.isActive,
-                                      //         activeTrackColor:
-                                      //             colorScheme.primary,
-                                      //         onChanged: (val) {
-                                      //           unawaited(
-                                      //             HapticFeedback.selectionClick(),
-                                      //           );
-                                      //           unawaited(
-                                      //             controller.toggleTimerActive(
-                                      //               timer,
-                                      //               val,
-                                      //             ),
-                                      //           );
-                                      //         },
-                                      //       ),
-                                      //     ),
-                                      //   ),
-                                      // ),
-                                      IconButton(
-                                        tooltip: 'Edit ${timer.name}',
-                                        icon: Icon(
-                                          CupertinoIcons.pencil,
-                                          size: 18,
-                                          color: colorScheme.onSurfaceVariant,
+                                  // Gene - Dec, 26, 2026: favorite star button in card header; share/edit/delete sit in a Wrap below to avoid narrow-screen overflow
+                                  IconButton(
+                                    key: Key('interval-favorite-${timer.id}'),
+                                    tooltip:
+                                        timer.isFavorite
+                                            ? 'Remove ${timer.name} from favorites'
+                                            : 'Favorite ${timer.name}',
+                                    icon: Icon(
+                                      timer.isFavorite
+                                          ? CupertinoIcons.star_fill
+                                          : CupertinoIcons.star,
+                                      size: 19,
+                                      color:
+                                          timer.isFavorite
+                                              ? AppTheme.readableAccent(
+                                                AppTheme.iosOrange,
+                                                isDark: isDark,
+                                              )
+                                              : colorScheme.onSurfaceVariant,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      unawaited(
+                                        controller.toggleFavorite(timer),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                              Wrap(
+                                spacing: 2,
+                                runSpacing: 2,
+                                children: [
+                                  IconButton(
+                                    key: Key('interval-share-${timer.id}'),
+                                    tooltip: 'Share ${timer.name}',
+                                    icon: Icon(
+                                      CupertinoIcons.share,
+                                      size: 18,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    padding: const EdgeInsets.all(8),
+                                    onPressed:
+                                        () => unawaited(
+                                          ShareItemSheet.show(
+                                            context,
+                                            PortableItem.interval(timer),
+                                          ),
                                         ),
-                                        constraints: const BoxConstraints(
-                                          minWidth: 44,
-                                          minHeight: 44,
-                                        ),
-                                        padding: const EdgeInsets.all(8),
-                                        onPressed:
-                                            () => _editIntervalTimer(timer),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Delete ${timer.name}',
-                                        icon: Icon(
-                                          CupertinoIcons.trash,
-                                          size: 18,
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                        constraints: const BoxConstraints(
-                                          minWidth: 44,
-                                          minHeight: 44,
-                                        ),
-                                        padding: const EdgeInsets.all(8),
-                                        onPressed: () async {
-                                          final confirm = await showDialog<
-                                            bool
-                                          >(
-                                            context: context,
-                                            builder:
-                                                (dialogContext) => AlertDialog(
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          18,
-                                                        ),
-                                                  ),
-                                                  title: const Text(
-                                                    'Delete Interval Timer',
-                                                  ),
-                                                  content: Text(
-                                                    'Are you sure you want to delete "${timer.name}"?',
-                                                  ),
-                                                  actions: [
-                                                    TextButton(
-                                                      onPressed:
-                                                          () => Navigator.pop(
-                                                            dialogContext,
-                                                            false,
-                                                          ),
-                                                      child: const Text(
-                                                        'Cancel',
-                                                      ),
-                                                    ),
-                                                    TextButton(
-                                                      onPressed:
-                                                          () => Navigator.pop(
-                                                            dialogContext,
-                                                            true,
-                                                          ),
-                                                      // Gene - Dec, 25, 2026: use contrast-safe destructive red in delete dialog
-                                                      // child: const Text(
-                                                      //   'Delete',
-                                                      //   style: TextStyle(
-                                                      //     color: Colors.red,
-                                                      //     fontWeight:
-                                                      //         FontWeight.bold,
-                                                      //   ),
-                                                      // ),
-                                                      child: Text(
-                                                        'Delete',
-                                                        style: TextStyle(
-                                                          color:
-                                                              AppTheme.destructiveColor(
-                                                                isDark: isDark,
-                                                              ),
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                          );
-                                          if (confirm == true) {
-                                            unawaited(
-                                              controller.deleteIntervalTimer(
-                                                timer.id,
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Edit ${timer.name}',
+                                    icon: Icon(
+                                      CupertinoIcons.pencil,
+                                      size: 18,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    padding: const EdgeInsets.all(8),
+                                    onPressed: () => _editIntervalTimer(timer),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete ${timer.name}',
+                                    icon: Icon(
+                                      CupertinoIcons.trash,
+                                      size: 18,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    padding: const EdgeInsets.all(8),
+                                    onPressed: () async {
+                                      final confirm = await showDialog<bool>(
+                                        context: context,
+                                        builder:
+                                            (dialogContext) => AlertDialog(
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(18),
                                               ),
-                                            );
-                                          }
-                                        },
-                                      ),
-                                    ],
+                                              title: const Text(
+                                                'Delete Interval Timer',
+                                              ),
+                                              content: Text(
+                                                'Are you sure you want to delete "${timer.name}"?',
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed:
+                                                      () => Navigator.pop(
+                                                        dialogContext,
+                                                        false,
+                                                      ),
+                                                  child: const Text('Cancel'),
+                                                ),
+                                                TextButton(
+                                                  onPressed:
+                                                      () => Navigator.pop(
+                                                        dialogContext,
+                                                        true,
+                                                      ),
+                                                  child: Text(
+                                                    'Delete',
+                                                    style: TextStyle(
+                                                      color:
+                                                          AppTheme.destructiveColor(
+                                                            isDark: isDark,
+                                                          ),
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                      );
+                                      if (confirm == true) {
+                                        unawaited(
+                                          controller.deleteIntervalTimer(
+                                            timer.id,
+                                          ),
+                                        );
+                                      }
+                                    },
                                   ),
                                 ],
                               ),

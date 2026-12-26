@@ -2,6 +2,8 @@
 import AVFoundation
 import Flutter
 import UIKit
+// Gene - Dec, 26, 2026: import UniformTypeIdentifiers for native JSON file picker
+import UniformTypeIdentifiers
 import UserNotifications
 // Gene - Nov, 15, 2026: Import flutter_local_notifications so the UIScene implicit engine delegate can register background notification action plugins.
 import flutter_local_notifications
@@ -39,10 +41,16 @@ import flutter_local_notifications
 // @main
 // @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
 //   private var platformChannel: FlutterMethodChannel?
+// Gene - Dec, 26, 2026: conform AppDelegate to UIDocumentPickerDelegate for offline JSON restore/import
+// @main
+// @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVSpeechSynthesizerDelegate {
+//   private var platformChannel: FlutterMethodChannel?
+//   private var speechSynthesizer: AVSpeechSynthesizer?
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVSpeechSynthesizerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, AVSpeechSynthesizerDelegate, UIDocumentPickerDelegate {
   private var platformChannel: FlutterMethodChannel?
   private var speechSynthesizer: AVSpeechSynthesizer?
+  private var pendingJsonPickerResult: FlutterResult?
 
   override func application(
     _ application: UIApplication,
@@ -191,6 +199,32 @@ import flutter_local_notifications
         let base = nsName.deletingPathExtension
         let ext = nsName.pathExtension
         result(Bundle.main.path(forResource: base, ofType: ext) != nil)
+      // Gene - Dec, 26, 2026: native iOS file share sheet and JSON file picker for offline backup/sharing
+      case "shareFile":
+        guard
+          let args = call.arguments as? [String: Any],
+          let fileName = args["fileName"] as? String,
+          let content = args["content"] as? String
+        else {
+          result(false)
+          return
+        }
+        let subject = args["subject"] as? String
+        DispatchQueue.main.async { [weak self] in
+          guard let self = self else {
+            result(false)
+            return
+          }
+          result(self.shareExportFile(fileName: fileName, content: content, subject: subject))
+        }
+      case "pickJsonFile":
+        DispatchQueue.main.async { [weak self] in
+          guard let self = self else {
+            result(nil)
+            return
+          }
+          self.presentJsonPicker(result: result)
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -303,5 +337,96 @@ import flutter_local_notifications
     if !synthesizer.isSpeaking {
       deactivateSpeechAudioSession()
     }
+  }
+
+  // Gene - Dec, 26, 2026: native UIActivityViewController file share and UIDocumentPickerViewController JSON import
+  private func topPresentingController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let keyWindow = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow }) ?? window
+    var top = keyWindow?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
+  }
+
+  private func shareExportFile(fileName: String, content: String, subject: String?) -> Bool {
+    guard let presenter = topPresentingController() else {
+      return false
+    }
+    let safeName = (fileName as NSString).lastPathComponent
+    let exportDir = FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
+      let fileUrl = exportDir.appendingPathComponent(safeName.isEmpty ? "activity_timer_export.json" : safeName)
+      try content.write(to: fileUrl, atomically: true, encoding: .utf8)
+
+      let activityVC = UIActivityViewController(activityItems: [fileUrl], applicationActivities: nil)
+      if let subject = subject, !subject.isEmpty {
+        activityVC.setValue(subject, forKey: "subject")
+      }
+      if let popover = activityVC.popoverPresentationController {
+        popover.sourceView = presenter.view
+        popover.sourceRect = CGRect(
+          x: presenter.view.bounds.midX,
+          y: presenter.view.bounds.midY,
+          width: 1,
+          height: 1
+        )
+        popover.permittedArrowDirections = []
+      }
+      presenter.present(activityVC, animated: true)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private func presentJsonPicker(result: @escaping FlutterResult) {
+    guard let presenter = topPresentingController() else {
+      result(nil)
+      return
+    }
+    if let existing = pendingJsonPickerResult {
+      existing(nil)
+      pendingJsonPickerResult = nil
+    }
+    pendingJsonPickerResult = result
+    let types: [UTType] = [.json, .plainText]
+    let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+    picker.delegate = self
+    picker.allowsMultipleSelection = false
+    presenter.present(picker, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    let callback = pendingJsonPickerResult
+    pendingJsonPickerResult = nil
+    guard let url = urls.first else {
+      callback?(nil)
+      return
+    }
+    let needsSecurityScope = url.startAccessingSecurityScopedResource()
+    defer {
+      if needsSecurityScope {
+        url.stopAccessingSecurityScopedResource()
+      }
+    }
+    do {
+      let data = try Data(contentsOf: url)
+      if data.count > 5 * 1024 * 1024 {
+        callback?(nil)
+        return
+      }
+      callback?(String(data: data, encoding: .utf8))
+    } catch {
+      callback?(nil)
+    }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    let callback = pendingJsonPickerResult
+    pendingJsonPickerResult = nil
+    callback?(nil)
   }
 }

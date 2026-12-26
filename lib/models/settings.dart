@@ -264,4 +264,74 @@ class AppSettings {
     _visualPulseEnabled = enabled;
     await _update((settings) => settings.visualPulseEnabled = enabled);
   }
+
+  // Gene - Dec, 26, 2026: JSON export and restore helpers for offline Settings backup (no secrets)
+  Map<String, dynamic> exportJson() => {
+    'themeMode': _themeMode.name,
+    'soundEnabled': _soundEnabled,
+    'vibrationEnabled': _vibrationEnabled,
+    'themeColor': _themeColor.toARGB32(),
+    'defaultAlarmSound': _defaultAlarmSound.name,
+    'themeStyle': _themeStyle.name,
+    'countdownBeepsEnabled': _countdownBeepsEnabled,
+    'halfwayWarningEnabled': _halfwayWarningEnabled,
+    'voiceCoachingEnabled': _voiceCoachingEnabled,
+    'voiceSpeechRate': _voiceSpeechRate,
+    'visualPulseEnabled': _visualPulseEnabled,
+  };
+
+  Future<void> applyBackupJson(Map<String, dynamic> json) async {
+    if (json['themeMode'] is String) {
+      _themeMode = _themeModeFromName(json['themeMode'] as String);
+    }
+    if (json['soundEnabled'] is bool) {
+      _soundEnabled = json['soundEnabled'] as bool;
+    }
+    if (json['vibrationEnabled'] is bool) {
+      _vibrationEnabled = json['vibrationEnabled'] as bool;
+    }
+    if (json['themeColor'] is num) {
+      _themeColor = Color((json['themeColor'] as num).toInt());
+    }
+    if (json['defaultAlarmSound'] is String) {
+      _defaultAlarmSound = AlarmSound.fromString(
+        json['defaultAlarmSound'] as String,
+      );
+    }
+    if (json['themeStyle'] is String) {
+      _themeStyle = AppThemeStyle.fromString(json['themeStyle'] as String);
+    }
+    if (json['countdownBeepsEnabled'] is bool) {
+      _countdownBeepsEnabled = json['countdownBeepsEnabled'] as bool;
+    }
+    if (json['halfwayWarningEnabled'] is bool) {
+      _halfwayWarningEnabled = json['halfwayWarningEnabled'] as bool;
+    }
+    if (json['voiceCoachingEnabled'] is bool) {
+      _voiceCoachingEnabled = json['voiceCoachingEnabled'] as bool;
+    }
+    if (json['voiceSpeechRate'] is num) {
+      _voiceSpeechRate = (json['voiceSpeechRate'] as num).toDouble().clamp(
+        0.25,
+        0.75,
+      );
+    }
+    if (json['visualPulseEnabled'] is bool) {
+      _visualPulseEnabled = json['visualPulseEnabled'] as bool;
+    }
+
+    await _update((settings) {
+      settings.themeMode = _themeMode.name;
+      settings.soundEnabled = _soundEnabled;
+      settings.vibrationEnabled = _vibrationEnabled;
+      settings.themeColor = _themeColor.toARGB32();
+      settings.defaultAlarmSound = _defaultAlarmSound.name;
+      settings.themeStyle = _themeStyle.name;
+      settings.countdownBeepsEnabled = _countdownBeepsEnabled;
+      settings.halfwayWarningEnabled = _halfwayWarningEnabled;
+      settings.voiceCoachingEnabled = _voiceCoachingEnabled;
+      settings.voiceSpeechRate = _voiceSpeechRate;
+      settings.visualPulseEnabled = _visualPulseEnabled;
+    });
+  }
 }

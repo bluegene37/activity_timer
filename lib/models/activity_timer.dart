@@ -182,6 +182,22 @@ class TimerSequence extends HiveObject {
   // }) : id = id ?? const Uuid().v4(),
   //      createdAt = createdAt ?? DateTime.now(),
   //      updatedAt = updatedAt ?? DateTime.now();
+  // Gene - Dec, 26, 2026: add isFavorite flag on TimerSequence for pinning and quick actions
+  // TimerSequence({
+  //   String? id,
+  //   required this.name,
+  //   required this.timers,
+  //   this.defaultLoopEnabled = false,
+  //   this.description,
+  //   this.category = 'custom',
+  //   this.preparationSeconds = 5,
+  //   int targetRounds = 1,
+  //   DateTime? createdAt,
+  //   DateTime? updatedAt,
+  // }) : id = id ?? const Uuid().v4(),
+  //      targetRounds = targetRounds < 1 ? 1 : targetRounds,
+  //      createdAt = createdAt ?? DateTime.now(),
+  //      updatedAt = updatedAt ?? DateTime.now();
   TimerSequence({
     String? id,
     required this.name,
@@ -191,6 +207,7 @@ class TimerSequence extends HiveObject {
     this.category = 'custom',
     this.preparationSeconds = 5,
     int targetRounds = 1,
+    this.isFavorite = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : id = id ?? const Uuid().v4(),
@@ -221,6 +238,7 @@ class TimerSequence extends HiveObject {
     category: json['category'] as String? ?? 'custom',
     preparationSeconds: (json['preparationSeconds'] as num?)?.toInt() ?? 5,
     targetRounds: (json['targetRounds'] as num?)?.toInt() ?? 1,
+    isFavorite: json['isFavorite'] as bool? ?? false,
     createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     timers: [
@@ -261,6 +279,10 @@ class TimerSequence extends HiveObject {
   @HiveField(9)
   int targetRounds;
 
+  // Gene - Dec, 26, 2026: Hive field 10 for pinning favorite routines
+  @HiveField(10)
+  bool isFavorite;
+
   /// Combined length of every step, ignoring loops and the lead-in.
   int get totalDuration =>
       timers.fold(0, (sum, timer) => sum + timer.durationInSeconds);
@@ -280,6 +302,7 @@ class TimerSequence extends HiveObject {
     String? category,
     int? preparationSeconds,
     int? targetRounds,
+    bool? isFavorite,
   }) => TimerSequence(
     id: id,
     name: name ?? this.name,
@@ -289,6 +312,7 @@ class TimerSequence extends HiveObject {
     category: category ?? this.category,
     preparationSeconds: preparationSeconds ?? this.preparationSeconds,
     targetRounds: targetRounds ?? this.targetRounds,
+    isFavorite: isFavorite ?? this.isFavorite,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
@@ -301,6 +325,7 @@ class TimerSequence extends HiveObject {
     'category': category,
     'preparationSeconds': preparationSeconds,
     'targetRounds': effectiveRounds,
+    'isFavorite': isFavorite,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
     'timers': [for (final timer in timers) timer.toJson()],

@@ -4,15 +4,18 @@ import 'package:activity_timer/controllers/app_controller.dart';
 import 'package:activity_timer/hive_registrar.g.dart';
 import 'package:activity_timer/models/activity_timer.dart';
 import 'package:activity_timer/models/alarm_sound.dart';
+import 'package:activity_timer/models/brew_recipe.dart';
 import 'package:activity_timer/models/interval_phase.dart';
 import 'package:activity_timer/models/live_surface_snapshot.dart';
 import 'package:activity_timer/services/activity_session_service.dart';
 import 'package:activity_timer/services/alarm_scheduler.dart';
 import 'package:activity_timer/services/cue_player.dart';
 import 'package:activity_timer/services/database_service.dart';
+import 'package:activity_timer/services/file_share_service.dart';
 import 'package:activity_timer/services/launch_action_router.dart';
 import 'package:activity_timer/services/live_surface_service.dart';
 import 'package:activity_timer/services/locator.dart';
+import 'package:activity_timer/services/portable_codec.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
@@ -205,5 +208,126 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'handles import_payload deep links with confirmation, cloning, and cancel safety',
+      (tester) async {
+        await tester.runAsync(() async {
+          await DatabaseService().init();
+        });
+        setUpLocator();
+        final gateway = _FakeGateway();
+        LiveSurfaceCoordinator().start(gateway: gateway);
+
+        final sharedBrew = BrewRecipe(
+          id: 'orig-brew-id',
+          name: 'Shared V60',
+          method: BrewMethod.v60,
+          doseGrams: 18,
+          ratio: 16,
+          steps: [
+            BrewStep(
+              name: 'Bloom',
+              seconds: 45,
+              pourToFraction: 0.2,
+              pourSeconds: 10,
+            ),
+            BrewStep(
+              name: 'Main',
+              seconds: 90,
+              pourToFraction: 1.0,
+              pourSeconds: 30,
+            ),
+          ],
+        );
+        final deepLink = PortableCodec.encodeDeepLink(
+          PortableItem.brew(sharedBrew),
+        );
+        final token = Uri.parse(deepLink).queryParameters['d']!;
+
+        // 1. User cancels confirmation -> nothing persisted
+        final cancelRouter = LaunchActionRouter(
+          gateway: gateway,
+          confirmImport: (_) async => false,
+        );
+        await tester.runAsync(() async {
+          await cancelRouter.handle({
+            'action': 'import_payload',
+            'data': token,
+          });
+        });
+        expect(
+          await tester.runAsync(() => DatabaseService().getAllBrewRecipes()),
+          isEmpty,
+        );
+
+        // 2. User accepts confirmation -> saved with a fresh id and Brew tab selected
+        final acceptRouter = LaunchActionRouter(
+          gateway: gateway,
+          confirmImport: (_) async => true,
+        );
+        await tester.runAsync(() async {
+          await acceptRouter.handle({
+            'action': 'import_payload',
+            'data': token,
+          });
+        });
+        final saved = await tester.runAsync(
+          () => DatabaseService().getAllBrewRecipes(),
+        );
+        expect(saved, hasLength(1));
+        expect(saved!.single.name, 'Shared V60');
+        expect(saved.single.id, isNot('orig-brew-id'));
+        expect(locator<AppController>().selectedTab.value, 1);
+
+        // 3. Invalid payload does not throw
+        await tester.runAsync(() async {
+          await acceptRouter.handle({
+            'action': 'import_payload',
+            'data': 'not-valid-base64!!!',
+          });
+        });
+      },
+    );
+
+    test('FileShareService delegates to injectable FileShareGateway', () async {
+      final calls = <String>[];
+      final fake = _FakeFileShareGateway(
+        onShare: (name, content) {
+          calls.add('$name:${content.length}');
+          return true;
+        },
+        pickedJson: '{"ok":true}',
+      );
+      FileShareService().setGatewayForTest(fake);
+      addTearDown(FileShareService().resetGateway);
+
+      final shared = await FileShareService().shareFile(
+        fileName: 'backup.json',
+        content: '{"a":1}',
+      );
+      final picked = await FileShareService().pickJsonFile();
+      expect(shared, isTrue);
+      expect(calls, ['backup.json:7']);
+      expect(picked, '{"ok":true}');
+    });
   });
+}
+
+class _FakeFileShareGateway implements FileShareGateway {
+  _FakeFileShareGateway({required this.onShare, this.pickedJson});
+
+  final bool Function(String fileName, String content) onShare;
+  final String? pickedJson;
+
+  @override
+  Future<bool> shareFile({
+    required String fileName,
+    required String content,
+    String mimeType = 'application/json',
+    String? subject,
+  }) async => onShare(fileName, content);
+
+  @override
+  Future<String?> pickJsonFile() async => pickedJson;
 }

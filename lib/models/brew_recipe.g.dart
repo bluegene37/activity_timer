@@ -74,6 +74,7 @@ class BrewRecipeAdapter extends TypeAdapter<BrewRecipe> {
       steps: (fields[5] as List).cast<BrewStep>(),
       notes: fields[6] as String?,
       alarmSoundName: fields[7] as String?,
+      isFavorite: fields[10] == null ? false : fields[10] as bool,
       createdAt: fields[8] as DateTime?,
       updatedAt: fields[9] as DateTime?,
     );
@@ -82,7 +83,7 @@ class BrewRecipeAdapter extends TypeAdapter<BrewRecipe> {
   @override
   void write(BinaryWriter writer, BrewRecipe obj) {
     writer
-      ..writeByte(10)
+      ..writeByte(11)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -102,7 +103,9 @@ class BrewRecipeAdapter extends TypeAdapter<BrewRecipe> {
       ..writeByte(8)
       ..write(obj.createdAt)
       ..writeByte(9)
-      ..write(obj.updatedAt);
+      ..write(obj.updatedAt)
+      ..writeByte(10)
+      ..write(obj.isFavorite);
   }
 
   @override

@@ -112,12 +112,16 @@ void main() {
 
       // Modal sheet is visible with title and search
       expect(find.text('Interval Presets'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
+      // Gene - Dec, 26, 2026: target the preset sheet search field explicitly now that IntervalTimerListScreen also has a list search bar
+      // expect(find.byType(TextField), findsOneWidget);
+      final presetSearch = find.byKey(const Key('interval-presets-search'));
+      expect(presetSearch, findsOneWidget);
       expect(find.text('Hourly Boss Check-in'), findsOneWidget);
       expect(find.text('Stand & Hydrate Ping'), findsOneWidget);
 
       // Search for 'Hydrate'
-      await tester.enterText(find.byType(TextField), 'Hydrate');
+      // await tester.enterText(find.byType(TextField), 'Hydrate');
+      await tester.enterText(presetSearch, 'Hydrate');
       await tester.pump();
 
       expect(find.text('Stand & Hydrate Ping'), findsOneWidget);

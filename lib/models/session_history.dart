@@ -17,6 +17,22 @@ class SessionHistory extends HiveObject {
   }) : id = id ?? const Uuid().v4(),
        completedAt = completedAt ?? DateTime.now();
 
+  // Gene - Dec, 26, 2026: JSON serialization for offline full-app backup and restore
+  factory SessionHistory.fromJson(Map<String, dynamic> json) => SessionHistory(
+    id: json['id'] as String?,
+    title: json['title'] as String? ?? 'Session',
+    completedAt: DateTime.tryParse(json['completedAt'] as String? ?? ''),
+    totalDurationInSeconds:
+        ((json['totalDurationInSeconds'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          1 << 30,
+        ),
+    itemCount: ((json['itemCount'] as num?)?.toInt() ?? 1).clamp(1, 10000),
+    loopCount: ((json['loopCount'] as num?)?.toInt() ?? 0).clamp(0, 10000),
+    sessionType: json['sessionType'] as String? ?? 'activity',
+    category: json['category'] as String? ?? 'custom',
+  );
+
   @HiveField(0)
   final String id;
 
@@ -40,4 +56,15 @@ class SessionHistory extends HiveObject {
 
   @HiveField(7)
   final String category; // 'fitness', 'work', 'custom'
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'completedAt': completedAt.toIso8601String(),
+    'totalDurationInSeconds': totalDurationInSeconds,
+    'itemCount': itemCount,
+    'loopCount': loopCount,
+    'sessionType': sessionType,
+    'category': category,
+  };
 }

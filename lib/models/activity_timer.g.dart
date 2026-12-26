@@ -78,6 +78,7 @@ class TimerSequenceAdapter extends TypeAdapter<TimerSequence> {
       category: fields[7] == null ? 'custom' : fields[7] as String,
       preparationSeconds: fields[8] == null ? 5 : (fields[8] as num).toInt(),
       targetRounds: fields[9] == null ? 1 : (fields[9] as num).toInt(),
+      isFavorite: fields[10] == null ? false : fields[10] as bool,
       createdAt: fields[4] as DateTime?,
       updatedAt: fields[5] as DateTime?,
     );
@@ -86,7 +87,7 @@ class TimerSequenceAdapter extends TypeAdapter<TimerSequence> {
   @override
   void write(BinaryWriter writer, TimerSequence obj) {
     writer
-      ..writeByte(10)
+      ..writeByte(11)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -106,7 +107,9 @@ class TimerSequenceAdapter extends TypeAdapter<TimerSequence> {
       ..writeByte(8)
       ..write(obj.preparationSeconds)
       ..writeByte(9)
-      ..write(obj.targetRounds);
+      ..write(obj.targetRounds)
+      ..writeByte(10)
+      ..write(obj.isFavorite);
   }
 
   @override

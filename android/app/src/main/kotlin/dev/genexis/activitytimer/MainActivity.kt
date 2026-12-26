@@ -4,12 +4,15 @@ import io.flutter.embedding.android.FlutterActivity
 
 // Gene - Nov, 22, 2026: Preserved original minimal MainActivity and added platform MethodChannel for local timezone lookup and system notification settings deep link.
 // class MainActivity : FlutterActivity()
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
-// Gene - Dec, 26, 2026: imports for dynamic app-icon launcher shortcuts and live surface main-thread dispatch
+// Gene - Dec, 26, 2026: imports for dynamic app-icon launcher shortcuts, FileProvider sharing, and live surface main-thread dispatch
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
+import androidx.core.content.FileProvider
+import java.io.File
 import android.app.NotificationManager
 import android.media.AudioAttributes
 // Gene - Dec, 26, 2026: imports for offline Android TextToSpeech and transient audio ducking
@@ -65,13 +68,15 @@ class MainActivity : FlutterActivity() {
     }
   }
 
-  // Gene - Dec, 26, 2026: hold lazy TextToSpeech engine and transient audio focus handle
+  // Gene - Dec, 26, 2026: hold lazy TextToSpeech engine, transient audio focus handle, and JSON picker callback
   private var tts: TextToSpeech? = null
   private var ttsReady = false
   private var ttsInitializing = false
   private var pendingSpeechText: String? = null
   private var pendingSpeechRate: Float = 1.0f
   private var ttsFocusRequest: AudioFocusRequest? = null
+  private var pendingJsonPickerResult: MethodChannel.Result? = null
+  private val requestPickJsonFile = 9410
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -172,6 +177,21 @@ class MainActivity : FlutterActivity() {
         "stopSpeech" -> {
           stopOfflineSpeech()
           result.success(true)
+        }
+        // Gene - Dec, 26, 2026: native Android FileProvider share sheet and SAF JSON file picker
+        "shareFile" -> {
+          val fileName = call.argument<String>("fileName")
+          val content = call.argument<String>("content")
+          val mimeType = call.argument<String>("mimeType") ?: "application/json"
+          val subject = call.argument<String>("subject")
+          if (fileName.isNullOrBlank() || content == null) {
+            result.success(false)
+          } else {
+            result.success(shareExportFile(fileName, content, mimeType, subject))
+          }
+        }
+        "pickJsonFile" -> {
+          launchJsonFilePicker(result)
         }
         else -> result.notImplemented()
       }
@@ -465,10 +485,111 @@ class MainActivity : FlutterActivity() {
     super.onDestroy()
   }
 
-  // Gene - Dec, 26, 2026: parse launch action extras from launcher shortcuts and lock-screen notification intents
+  // Gene - Dec, 26, 2026: share backup/recipe file via FileProvider and read selected JSON via SAF
+  private fun shareExportFile(
+    fileName: String,
+    content: String,
+    mimeType: String,
+    subject: String?,
+  ): Boolean {
+    return try {
+      val safeName = File(fileName).name.ifBlank { "activity_timer_export.json" }
+      val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+      val outFile = File(exportDir, safeName)
+      outFile.writeText(content, Charsets.UTF_8)
+
+      val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+      val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        if (!subject.isNullOrBlank()) {
+          putExtra(Intent.EXTRA_SUBJECT, subject)
+        }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      startActivity(Intent.createChooser(shareIntent, subject ?: "Share"))
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun launchJsonFilePicker(result: MethodChannel.Result) {
+    pendingJsonPickerResult?.success(null)
+    pendingJsonPickerResult = result
+    try {
+      val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        putExtra(
+          Intent.EXTRA_MIME_TYPES,
+          arrayOf("application/json", "text/plain", "application/octet-stream"),
+        )
+      }
+      @Suppress("DEPRECATION")
+      startActivityForResult(intent, requestPickJsonFile)
+    } catch (_: Throwable) {
+      pendingJsonPickerResult = null
+      result.success(null)
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    if (requestCode == requestPickJsonFile) {
+      val callback = pendingJsonPickerResult
+      pendingJsonPickerResult = null
+      if (resultCode != Activity.RESULT_OK || data?.data == null) {
+        callback?.success(null)
+        return
+      }
+      try {
+        val uri = data.data!!
+        val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+          val buffer = ByteArray(5 * 1024 * 1024 + 1)
+          var total = 0
+          while (total < buffer.size) {
+            val read = stream.read(buffer, total, buffer.size - total)
+            if (read <= 0) break
+            total += read
+          }
+          if (total > 5 * 1024 * 1024) null else buffer.copyOf(total)
+        }
+        callback?.success(bytes?.toString(Charsets.UTF_8))
+      } catch (_: Throwable) {
+        callback?.success(null)
+      }
+      return
+    }
+    super.onActivityResult(requestCode, resultCode, data)
+  }
+
+  // Gene - Dec, 26, 2026: parse launch action extras and activitytimer:// deep links
   private fun extractLaunchAction(intent: Intent?): Map<String, Any>? {
     if (intent == null) {
       return null
+    }
+    val uri = intent.data
+    if (uri != null && uri.scheme?.lowercase(Locale.ROOT) == "activitytimer") {
+      intent.data = null
+      val host = uri.host?.lowercase(Locale.ROOT)
+      if (host == "import") {
+        val token = uri.getQueryParameter("d")
+        if (!token.isNullOrEmpty()) {
+          return mapOf("action" to "import_payload", "data" to token)
+        }
+        return null
+      }
+      if (host == "live") {
+        val map = mutableMapOf<String, Any>(
+          "action" to "open_session",
+          "sessionType" to (uri.getQueryParameter("type") ?: "activity"),
+        )
+        uri.getQueryParameter("id")?.takeIf { it.isNotEmpty() }?.let {
+          map["sessionId"] = it
+        }
+        return map
+      }
     }
     val actionName = intent.getStringExtra(EXTRA_ACTION) ?: return null
     val map = mutableMapOf<String, Any>("action" to actionName)
